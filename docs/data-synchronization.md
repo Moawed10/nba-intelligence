@@ -27,6 +27,7 @@ flowchart LR
 ```
 
 - **One worker process** (`python -m app.cli sync-worker`) runs the scheduler loop and event handlers. It runs separately from the API, so web replicas never poll the NBA.
+- **Two job lanes.** Bulk backfills (`careers`, `matchups`, `attendance`, `corrections`, `fan_posts`) run on their own thread with their own stats client; schedule, game logs, injuries, metadata and forecasts run on the main loop. Before 2026-11-29 everything shared one loop, and a careers refresh slowed by stats.nba.com retries (about 2 hours per 200 players) left forecasts and schedule polling waiting for hours, including during live games.
 - **No broker.** Events are rows in `sync_events`, an outbox the worker drains in order. Kafka or RabbitMQ would add an always-on service for a few hundred events a day.
 - **Multi-instance safety.** Before running, each job takes a PostgreSQL session advisory lock keyed by a hash of its job key. A second worker (accidental double deploy, overlapping restart) skips that job. In-memory locks are not relied on.
 - **Restart recovery.** `sync_schedules.next_run_at` is persisted. A restarted worker runs anything overdue once (no backlog replay), and marks `running` runs whose lease heartbeat is older than 2 minutes as `abandoned` before retrying them.

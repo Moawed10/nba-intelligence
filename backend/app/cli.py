@@ -315,7 +315,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "sync-worker":
         worker.run_forever(
-            get_engine(), client, NBAStatsClient(max_attempts=1, timeout=8.0, interval=0.0)
+            get_engine(),
+            client,
+            NBAStatsClient(max_attempts=1, timeout=8.0, interval=0.0),
+            NBAStatsClient(),
         )
         return 0
     if args.command == "sync-once":

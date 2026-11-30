@@ -82,6 +82,18 @@ def test_due_jobs_run_once_and_are_rescheduled(engine, source):
     }
 
 
+def test_bulk_jobs_run_on_their_own_lane_so_forecasts_never_wait_behind_them(engine, source):
+    # The main lane leaves the bulk matchup backfill due for the background thread.
+    assert worker.run_due(engine, source, NOW, background=False) == {
+        "schedule": "succeeded",
+        "game_logs": "succeeded",
+        "predictions": "succeeded",
+    }
+    assert schedules(engine)["matchups"] == NOW
+    assert worker.run_due(engine, source, NOW, background=True) == {"matchups": "succeeded"}
+    assert worker.BACKGROUND_JOBS.issubset(worker.JOBS)
+
+
 def test_polling_speeds_up_only_while_games_are_live(engine, source):
     with Session(engine) as s:
         assert worker.next_interval("schedule", s, NOW) == timedelta(minutes=30)

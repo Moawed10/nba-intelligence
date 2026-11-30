@@ -75,6 +75,9 @@ JOBS: dict[str, JobSpec] = {
     # no NBA data, so it runs outside ingestion runs and does not advance data_version.
     "predictions": JobSpec(interval=timedelta(minutes=15)),
 }
+# Bulk jobs that can take hours when stats.nba.com is slow (careers is one request per player). They
+# run on their own thread so schedule polling and forecasts before tip-off never wait behind them.
+BACKGROUND_JOBS = frozenset({"careers", "matchups", "attendance", "corrections", "fan_posts"})
 
 
 def games_active(session: Session, now: datetime) -> bool:
@@ -295,14 +298,24 @@ def _drain_batch(engine: Engine, now: datetime, limit: int) -> int:
         return len(events)
 
 
-def run_due(engine: Engine, client: StatsSource, now: datetime | None = None) -> dict[str, str]:
-    """Runs every due job once and reschedules it. Returns job -> outcome."""
+def in_lane(job: str, background: bool | None) -> bool:
+    """None is every job; otherwise only the background lane's jobs, or only the others."""
+    return background is None or (job in BACKGROUND_JOBS) == background
+
+
+def run_due(
+    engine: Engine,
+    client: StatsSource,
+    now: datetime | None = None,
+    background: bool | None = None,
+) -> dict[str, str]:
+    """Runs every due job in the lane once and reschedules it. Returns job -> outcome."""
     now = now or datetime.now(UTC)
     ensure_schedules(engine, now)
     recover_abandoned(engine, now)
     season = current_season_start_year(now)
     outcomes: dict[str, str] = {}
-    for job in due_jobs(engine, now):
+    for job in (j for j in due_jobs(engine, now) if in_lane(j, background)):
         if job in ("careers", "matchups"):
             with Session(engine) as s, s.begin():
                 if games_live(s, now):
@@ -379,16 +392,36 @@ def run_live_scores(engine: Engine, client: StatsSource) -> None:
         time.sleep(next_live_wait(failures, active))
 
 
+def run_lane(
+    engine: Engine, client: StatsSource, background: bool, max_sleep: float = 30.0
+) -> None:
+    lane = [job for job in JOBS if in_lane(job, background)]
+    while True:
+        try:
+            outcomes = run_due(engine, client, background=background)
+            if outcomes:
+                log.info("sync jobs ran", extra={"outcomes": outcomes})
+            with Session(engine) as s:
+                due = select(func.min(SyncSchedule.next_run_at))
+                nxt = s.scalar(due.where(SyncSchedule.enabled, SyncSchedule.job.in_(lane)))
+            wait = max_sleep if nxt is None else (nxt - datetime.now(UTC)).total_seconds()
+        except Exception:
+            # A background thread that died would stop its jobs silently; log and keep going.
+            log.exception("sync lane failed", extra={"background": background})
+            wait = max_sleep
+        time.sleep(min(max_sleep, max(1.0, wait)))
+
+
 def run_forever(
-    engine: Engine, client: StatsSource, live_client: StatsSource, max_sleep: float = 30.0
+    engine: Engine,
+    client: StatsSource,
+    live_client: StatsSource,
+    background_client: StatsSource,
+    max_sleep: float = 30.0,
 ) -> None:
     log.info("sync worker started", extra={"jobs": list(JOBS)})
     threading.Thread(target=run_live_scores, args=(engine, live_client), daemon=True).start()
-    while True:
-        outcomes = run_due(engine, client)
-        if outcomes:
-            log.info("sync jobs ran", extra={"outcomes": outcomes})
-        with Session(engine) as s:
-            nxt = s.scalar(select(func.min(SyncSchedule.next_run_at)).where(SyncSchedule.enabled))
-        wait = max_sleep if nxt is None else (nxt - datetime.now(UTC)).total_seconds()
-        time.sleep(min(max_sleep, max(1.0, wait)))
+    threading.Thread(
+        target=run_lane, args=(engine, background_client, True, max_sleep), daemon=True
+    ).start()
+    run_lane(engine, client, False, max_sleep)
