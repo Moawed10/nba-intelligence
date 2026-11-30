@@ -37,7 +37,14 @@ const game = (overrides: Partial<GameSummary>): GameSummary =>
   }) as GameSummary;
 
 const injury = (overrides: Partial<InjuryReport>): InjuryReport =>
-  ({ status: "Out", side: null, injury: null, detail: null, return_date: null, ...overrides }) as InjuryReport;
+  ({
+    status: "Out",
+    side: null,
+    injury: null,
+    detail: null,
+    return_date: null,
+    ...overrides,
+  }) as InjuryReport;
 
 const format = (v: number | null) => (v == null ? "—" : v.toFixed(1));
 
@@ -50,12 +57,23 @@ describe("CompareBar", () => {
   });
 
   it("lets the lower value lead when lower is better", () => {
-    render(<CompareBar label="Turnovers" left={3} right={2} format={format} better="lower" names={["Ann", "Bea"]} />);
+    render(
+      <CompareBar
+        label="Turnovers"
+        left={3}
+        right={2}
+        format={format}
+        better="lower"
+        names={["Ann", "Bea"]}
+      />,
+    );
     expect(screen.getByText(", Bea leads")).toBeInTheDocument();
   });
 
   it("names no leader for ties, missing values or stats where neither side is better", () => {
-    const { rerender, container } = render(<CompareBar label="Pace" left={99} right={97} format={format} better="neither" />);
+    const { rerender, container } = render(
+      <CompareBar label="Pace" left={99} right={97} format={format} better="neither" />,
+    );
     expect(container).not.toHaveTextContent("leads");
     rerender(<CompareBar label="Points" left={20} right={20} format={format} />);
     expect(container).not.toHaveTextContent("leads");
@@ -217,9 +235,14 @@ describe("api client failures", () => {
   });
 
   it("posts JSON and returns the parsed body", async () => {
-    const fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ id: "p1" }), { status: 201, headers: { "content-type": "application/json" } }),
-    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ id: "p1" }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      );
     vi.stubGlobal("fetch", fetch);
     await expect(clientPost("/predictions", { player_id: 1 })).resolves.toEqual({ id: "p1" });
     const [url, init] = fetch.mock.calls[0];
