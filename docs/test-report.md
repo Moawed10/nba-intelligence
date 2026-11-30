@@ -432,7 +432,38 @@ Same load test, same command and limits as above, each version on its own fresh 
 
 The 503s were `inference_busy`: requests waited over 10 s for one of the four forecast slots. Read endpoints and game forecasts were unchanged within noise. Forecasts still queue for those four slots at 20 clients, so they take seconds under this load.
 
-### Accessibility
+### Query plans (2026-11-29)
+
+Every SQL statement behind 19 primary read endpoints was captured and run again with `EXPLAIN (ANALYZE, BUFFERS)`, on a restored copy of the real data with the API cache off. One full-table scan was a missing index:
+
+| Endpoint | Statements | Database time | Full-table scans over 20,000 rows |
+|---|---|---|---|
+| Player directory | 24 | 13.5 ms | None |
+| Player profile, stats, game log, trends, career | 2–4 each | 0.1–10.3 ms | None |
+| Team page and stats; games by date, upcoming, detail, box score | 1–5 each | 0.2–1.2 ms | None |
+| Overview | 35 | 37–41 ms | `player_game_stats` (74,659 read, 74,659 kept) |
+| League leaders | 4 | 23 ms | Same |
+| Compare players | 9 | 20 ms | Same |
+| Prediction history, before | 5 | 17.7 ms | `predictions` (59,900 read, 59,900 kept) |
+| Prediction history, after | 5 | 0.1 ms | None |
+
+- **`player_game_stats`:** these are season-wide totals that keep every row they read, so a sequential scan is the right plan.
+- **`predictions`:** the scan came from "skip forecasts a newer one replaced" (`supersedes_prediction_id`), which had no index. It is also the check behind each forecast's freshness. Migration `a2c6e8f41b93` adds `ix_predictions_supersedes`. With it, prediction history went from 96 ms to 11 ms end to end, and its main query from 22.0 ms to 0.14 ms (235 index entries read instead of 59,900 rows). The migration ran up, down and up on the copy.
+
+### Page speed (2026-11-29)
+
+These are lab numbers from this Mac, not real-user field data. A production build served the restored copy through one uvicorn process. Playwright loaded 9 primary pages 3 times each and read the browser's own performance entries:
+- **LCP:** largest contentful paint.
+- **CLS:** layout shifts not caused by input.
+- **Interaction:** the theme toggle, clicked twice. This is a lab stand-in for INP.
+
+| Setup | LCP p75 | CLS p75 | Interaction p75 | Worst page |
+|---|---|---|---|---|
+| Desktop 1440 × 900 | 384 ms | 0 | 56 ms | Predictions, LCP 1,100 ms |
+| Phone 375 × 812, CPU 4× slower | 500 ms | 0 | 80 ms | Games, LCP 616 ms |
+
+The first run found a real problem: a finished game's page shifted by CLS 0.397 on desktop. The "How the prediction did" panel loaded in the browser after the page and pushed the team statistics down 204 px. The page now fetches that review on the server with the game, so the panel is in the first paint, and the page's CLS is now 0.016–0.026.
+
 
 `frontend/tests/e2e/a11y-audit.spec.ts` runs in CI on every viewport; see [accessibility-report.md](accessibility-report.md). The manual screen-reader checklist in that report has **not** been performed. A local full run on 2026-11-02 gave 434 passed and 28 failed, while another session ran Playwright on the same machine and ports and a database rehearsal ran alongside it. Those failures were not investigated one by one, so that run proves nothing either way. CI's `frontend` job, which runs the full suite without that interference, passed at `e90f099`.
 
