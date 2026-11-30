@@ -12,6 +12,8 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from app.config import get_settings
 
@@ -31,6 +33,21 @@ FULL_NAME_ONLY = frozenset({
     "Rockets", "Spurs", "Suns", "Thunder", "Warriors", "Wizards",
 })  # fmt: skip
 
+# These nicknames are also everyday things (chicken nuggets, nail clippers, birds of prey, an old
+# Mac OS), so a post that uses only the nickname has to be about basketball as well.
+NEEDS_CONTEXT = frozenset({"Cavaliers", "Clippers", "Mavericks", "Nuggets", "Pelicans", "Raptors"})
+_BASKETBALL = re.compile(
+    r"\b(nba|basketball|hoops|games?|tonight|season|wins?|won|beat|beats|loss|losses|lost|vs|"
+    r"playoffs?|coach\w*|points?|pts|rebounds?|assists?|quarter|half|overtime|roster|trade[sd]?|"
+    r"injur\w*|starters?|bench|draft\w*|cup|defen[cs]\w*|offense|dunk\w*|3-pointers?|threes?|"
+    r"franchise|arena|mascot|jersey|"
+    # Another team in the same post: "Suns-Pelicans", "Nuggets first half ... Mavericks".
+    r"celtics|knicks|lakers|pistons|grizzlies|timberwolves|wolves|76ers|sixers|blazers|warriors|"
+    r"suns|spurs|rockets|pacers|hornets|wizards|cavs|mavs|nuggets|pelicans|raptors|clippers|"
+    r"mavericks|cavaliers|thunder|bucks|bulls|hawks|heat|jazz|kings|magic|nets)\b|"
+    r"\b\d{1,2}-\d{1,2}\b",
+    re.IGNORECASE,
+)
 _AUTOMATED = re.compile(r"^\W*(final|halftime|q[1-4]|box score)\b", re.IGNORECASE)
 # A public portfolio page shows these posts without review, so anything likely to need one is left
 # out: profanity, betting tips, and politics that merely mention a team.
@@ -51,17 +68,35 @@ def configured() -> bool:
     return bool(settings.bluesky_handle and settings.bluesky_app_password)
 
 
+# Bluesky drops connections now and then; one dropped search used to fail the whole hourly run, and
+# a hung read waited out a 30-second timeout. Searches are read-only, so retrying them is safe.
+TIMEOUT = (5.0, 15.0)
+RETRY = Retry(
+    total=3,
+    backoff_factor=1.0,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET", "POST"}),
+    respect_retry_after_header=True,
+)
+
+
+def _http() -> requests.Session:
+    http = requests.Session()
+    http.mount("https://", HTTPAdapter(max_retries=RETRY))
+    return http
+
+
 def client() -> Search:
     """A logged-in search function for one sync run."""
     settings = get_settings()
-    timeout = settings.stats_timeout_seconds
-    login = requests.post(
+    http = _http()
+    login = http.post(
         f"{ENTRYWAY}/xrpc/com.atproto.server.createSession",
         json={
             "identifier": settings.bluesky_handle,
             "password": settings.bluesky_app_password.get_secret_value(),
         },
-        timeout=timeout,
+        timeout=TIMEOUT,
     )
     login.raise_for_status()
     session = login.json()
@@ -70,7 +105,7 @@ def client() -> Search:
     headers = {"Authorization": f"Bearer {session['accessJwt']}"}
 
     def search(query: str, since: datetime) -> list[dict[str, Any]]:
-        response = requests.get(
+        response = http.get(
             f"{host}/xrpc/app.bsky.feed.searchPosts",
             params={
                 "q": query,
@@ -80,7 +115,7 @@ def client() -> Search:
                 "since": since.isoformat().replace("+00:00", "Z"),
             },  # fmt: skip
             headers=headers,
-            timeout=timeout,
+            timeout=TIMEOUT,
         )
         response.raise_for_status()
         return response.json().get("posts") or []
@@ -96,6 +131,18 @@ def team_terms(city: str, name: str) -> list[str]:
 
 def _names_team(text: str, terms: Iterable[str]) -> bool:
     return any(re.search(rf"\b{re.escape(t)}\b", text, re.IGNORECASE) for t in terms)
+
+
+def _about_team(text: str, terms: list[str]) -> bool:
+    """Names the team in full (the last term), or by a nickname that is clear on its own or comes
+    with basketball around it."""
+    if _names_team(text, terms[-1:]):
+        return True
+    if not _names_team(text, terms):
+        return False
+    # The team's own nickname must not count as the context, or every match would pass.
+    others = re.sub(rf"\b{re.escape(terms[0])}\b", " ", text, flags=re.IGNORECASE)
+    return terms[0] not in NEEDS_CONTEXT or bool(_BASKETBALL.search(others))
 
 
 def _standalone(post: Mapping[str, Any], text: str) -> bool:
@@ -144,7 +191,7 @@ def transform_posts(
             url is None
             or likes < MIN_LIKES
             or _labeled(post)
-            or not _names_team(text, terms)
+            or not _about_team(text, terms)
             or not _standalone(post, text)
             or _LEFT_OUT.search(text)
         ):

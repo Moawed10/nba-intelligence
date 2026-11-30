@@ -45,7 +45,7 @@ Implemented jobs (`app/sync/worker.py` `JOBS`):
 | `game_logs` | 6 h | 10 min | A game is live, or a game from the last 36 h is final but its box score isn't confirmed stable | `LeagueGameLog` (team + player) for the current season's types |
 | `metadata` | 24 h | — | Always | `LeagueStandingsV3`, `CommonAllPlayers`, `PlayerIndex` |
 | `corrections` | 7 days | — | Always | Re-fetches the current season's game logs and logs any changed values |
-| `careers` | 24 h | — | Waits while games are live | `PlayerCareerStats`, one request per active player |
+| `careers` | 24 h | — | Waits while games are live | `PlayerCareerStats`, one request per active player with no stored career or a game stored since it was last written (`players_needing_careers`) |
 | `matchups` | 3 h | — | Waits while games are live | `BoxScoreMatchupsV3`, one request per finished game with no rows yet ([who guarded whom](#who-guarded-whom)) |
 | `attendance` | 6 h | — | Always | `BoxScoreSummaryV3`, one request per finished game with no attendance yet |
 | `injuries` | 30 min | — | Always | ESPN injury report |
@@ -201,9 +201,9 @@ The backfill was stopped on 2026-11-10 with 2021-22 onward stored (7,070 games, 
 
 **Search:** the team's nickname and full name as phrases, past 7 days, English, Bluesky's "top" order. Nicknames that are everyday words or shared with other leagues (Heat, Magic, Kings and others) search the full name only.
 
-**A post is kept only if it:** names the team as whole words; has at least 3 likes and 25 characters; isn't a reply or a quote, which make no sense without their context; isn't mostly numbers or an automated score line; and contains no profanity, betting or political terms from a short word list.
+**A post is kept only if it:** names the team as whole words, and if it uses only a nickname that is also an everyday thing (Cavaliers, Clippers, Mavericks, Nuggets, Pelicans, Raptors) the post is also about basketball: a game word, a record like 7-11, or another team; has at least 3 likes and 25 characters; isn't a reply or a quote, which make no sense without their context; isn't mostly numbers or an automated score line; and contains no profanity, betting or political terms from a short word list.
 
-**Respecting authors:** a post is dropped if its author has any label, including `!no-unauthenticated` (the author's request not to be shown to logged-out viewers), or if the post has a moderation label. Each sync replaces the stored set, so a deleted post leaves within about an hour. Every post on the page shows its author and links to the original.
+**Respecting authors:** a post is dropped if its author has any label, including `!no-unauthenticated` (the author's request not to be shown to logged-out viewers), or if the post has a moderation label. Each sync replaces the stored set, so a deleted post leaves within about an hour. Searches retry dropped connections three times with backoff and give up after 15 seconds of silence; a team whose search still fails keeps its previous posts while the other teams refresh, and the run fails only when every team's search does. Every post on the page shows its author and links to the original.
 
 **Ranking:** `(likes + 2 x reposts + replies)`, halving every 3 days; one post per author; 8 stored per team, 5 shown.
 

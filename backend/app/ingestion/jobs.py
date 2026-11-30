@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import requests
 from nba_api.live.nba.endpoints.boxscore import BoxScore
 from nba_api.live.nba.endpoints.scoreboard import ScoreBoard
 from nba_api.stats.endpoints import (
@@ -22,7 +23,7 @@ from nba_api.stats.endpoints import (
     TeamYearByYearStats,
 )
 from nba_api.stats.static import teams as static_teams
-from sqlalchemy import Engine, delete, func, literal, select, tuple_, update
+from sqlalchemy import Engine, delete, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -386,6 +387,27 @@ def ingest_player_careers(
 MATCHUP_FAILURE_LIMIT = 2
 
 
+def players_needing_careers(session: Session) -> list[int]:
+    """Active players whose career can have changed since it was stored: none stored yet, or a game
+    played (or corrected) after the newest stored row. updated_at moves only when a row changes, so
+    a player the source has not caught up on stays listed until it has; everyone else is skipped,
+    which on a typical day leaves a few dozen requests instead of one per active player."""
+
+    def latest(model):
+        at = func.max(func.coalesce(model.updated_at, model.first_ingested_at))
+        return select(model.player_id, at.label("at")).group_by(model.player_id)
+
+    written = latest(PlayerSeason).subquery()
+    played = latest(PlayerGameStats).where(PlayerGameStats.minutes > 0).subquery()
+    return list(session.scalars(
+        select(Player.id)
+        .outerjoin(written, written.c.player_id == Player.id)
+        .outerjoin(played, played.c.player_id == Player.id)
+        .where(Player.is_active, or_(written.c.at.is_(None), played.c.at > written.c.at))
+        .order_by(Player.id)
+    ))  # fmt: skip
+
+
 def games_missing_matchups(
     session: Session, limit: int | None = None, seasons: tuple[int, ...] | None = None
 ) -> list[str]:
@@ -548,30 +570,47 @@ FAN_POST_PAUSE_SECONDS = 1.0
 
 
 def ingest_fan_posts(search: fan_posts.Search | None = None) -> Callable[[RunContext], None]:
-    """Replaces each team's posts with the current best; any failed search keeps the old set."""
+    """Replaces each team's posts with the current best. A team whose search fails even after
+    retries keeps its old set, so one dropped connection no longer discards the whole run."""
 
     def body(ctx: RunContext) -> None:
         session = ctx.session
         find = search or fan_posts.client()
         now = datetime.now(UTC)
         rows: list[dict[str, Any]] = []
+        searched: list[int] = []
+        failed: list[str] = []
         for team_id, city, name in session.execute(select(Team.id, Team.city, Team.name)).all():
             terms = fan_posts.team_terms(city, name)
-            found = {
-                post["uri"]: post
-                for term in terms
-                for post in find(f'"{term}"', now - fan_posts.WINDOW)
-                if post.get("uri")
-            }
+            try:
+                found = {
+                    post["uri"]: post
+                    for term in terms
+                    for post in find(f'"{term}"', now - fan_posts.WINDOW)
+                    if post.get("uri")
+                }
+            except requests.RequestException as error:
+                failed.append(name)
+                ctx.rejected += 1
+                if len(ctx.rejection_samples) < 5:
+                    ctx.rejection_samples.append({"team": name, "error": type(error).__name__})
+                continue
+            searched.append(team_id)
             ctx.fetched += len(found)
             rows += fan_posts.transform_posts(team_id, terms, found.values(), now)
             if search is None:
                 time.sleep(FAN_POST_PAUSE_SECONDS)
+        if not searched:
+            raise PartialResponseError(f"every team's search failed: {', '.join(failed)}")
+        if failed:
+            log.warning("fan post searches failed", extra={"teams": failed})
         ctx.valid += len(rows)
-        stored = session.scalar(select(func.count()).select_from(FanPost)) or 0
+        stored = session.scalar(
+            select(func.count()).select_from(FanPost).where(FanPost.team_id.in_(searched))
+        ) or 0  # fmt: skip
         if not rows and stored:
             raise PartialResponseError(f"search found no usable posts, {stored} stored")
-        session.execute(delete(FanPost))
+        session.execute(delete(FanPost).where(FanPost.team_id.in_(searched)))
         ctx.counted(upsert(session, FanPost, rows, ["team_id", "uri"],
                            provenance=provenance(ctx.run_id, fan_posts.SOURCE)))  # fmt: skip
 
