@@ -2,7 +2,7 @@
 
 The authoritative ledger of development progress. A status here is only as good as its evidence. When this document and executable evidence disagree, the evidence wins and this document is corrected (see [data-ownership.md](data-ownership.md#evidence-hierarchy-for-progress-claims)).
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-29
 
 ## Evidence audit (2026-11-02)
 
@@ -40,11 +40,11 @@ Release gates and blockers are tracked in [release-readiness.md](release-readine
 | 10 | Player Comparison | Complete | 100% (9/9) | None |
 | 11 | Overview & Games | Complete | 100% (9/9) | None |
 | 12 | Accessibility Audit | Verification Pending | 90% (9/10) | VoiceOver pass needs a person |
-| 13 | Performance & Security | In Progress | 67% (8/12) | Query profiling, cache tuning, rendering, CORS test, Web Vitals |
+| 13 | Performance & Security | In Progress | 75% (9/12) | Query profiling, cache tuning, rendering, Web Vitals |
 | 14 | Testing & Integration | In Progress | 100% (10/10) | Frontend coverage 71%, threshold 80% |
 | 15 | Deployment & Portfolio | Not Started | 0% (0/14) | Release gates |
 
-**Overall:** 163 / 182 verified deliverables = **90%**.
+**Overall:** 164 / 182 verified deliverables = **90%**.
 
 Progress = verified completed deliverables ÷ required deliverables, rounded. Allowed statuses: Not Started, In Progress, Blocked, Verification Pending, Complete. Criterion results: Pass, Fail, Not Verified.
 
@@ -701,7 +701,7 @@ The "recent games" block from the original design was folded into the game log, 
 
 ### Phase 13 — Performance, Security & Reliability
 
-**Status:** In Progress · **Progress:** 67% (8/12) · **Dependencies:** Core functionality
+**Status:** In Progress · **Progress:** 75% (9/12) · **Dependencies:** Core functionality
 
 #### Deliverables
 
@@ -711,7 +711,7 @@ The "recent games" block from the original design was folded into the game log, 
 - [ ] Cache tuning: the in-process cache exists ([ADR 0004](decisions/0004-in-process-cache.md)); its sizes and lifetimes haven't been tuned against measurements
 - [ ] Image and chart rendering optimization
 - [x] Rate limiting: per-client and global token buckets (`app/services/rate_limit.py`) instead of `slowapi`; `tests/api/test_rate_limit.py`
-- [ ] CORS validation: allowed origins default to none and browsers reach the API through the Next.js proxy, but no test checks it
+- [x] CORS validation: `tests/unit/test_cors.py` checks that by default no other site gets CORS headers or a preflight, and that a configured origin is the only one allowed, for GET and POST only. Browsers reach the API through the Next.js proxy
 - [x] Secrets in environment only; secret scan: gitleaks over the full history in the CI `security` job
 - [x] Ingestion failure tests: `tests/integration/test_ingestion.py` (partial responses, source failures, mid-transaction rollback) and `test_sync.py` (abandoned and failed runs)
 - [x] Inference failure tests: `tests/api/test_failure_paths.py` (missing or corrupt artifacts, unexpected errors)
@@ -733,7 +733,7 @@ The "recent games" block from the original design was folded into the game log, 
 | Pool within configured limits | Yes | Pool timeout returns 503 `database_busy` (`test_failure_paths.py`) | Pass |
 | Failed ingestion corrupts data | Never | Never in tests: partial responses write nothing and failures roll back (`test_ingestion.py`) | Pass |
 
-**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (4 deliverables and Core Web Vitals open)
+**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (3 deliverables and Core Web Vitals open)
 
 ---
 
