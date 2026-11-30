@@ -2,7 +2,7 @@
 
 The authoritative ledger of development progress. A status here is only as good as its evidence. When this document and executable evidence disagree, the evidence wins and this document is corrected (see [data-ownership.md](data-ownership.md#evidence-hierarchy-for-progress-claims)).
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-29
 
 ## Evidence audit (2026-11-02)
 
@@ -18,7 +18,7 @@ The release-readiness audit re-checked claims in this ledger against current evi
 | Rules in `AGENTS.md` | Only `frontend/AGENTS.md` exists (Next.js guidance); there is no root file | Noted |
 | VoiceOver check | Not performed; checklist in [accessibility-report.md](accessibility-report.md#manual-screen-reader-checklist) | Not Verified |
 | Performance & Security (Phase 13) | Rate limiting, failure paths, scanning and a local load test exist; no hosted measurement | Ledger updated 2026-11-10 against this evidence; see [Phase 13](#phase-13--performance-security--reliability) |
-| Testing & Integration (Phase 14) | Real-backend suite and coverage in CI | Ledger updated 2026-11-10; frontend coverage is below its threshold, see [Phase 14](#phase-14--automated-testing--integration) |
+| Testing & Integration (Phase 14) | Real-backend suite and coverage in CI | Complete since 2026-11-29: frontend coverage 91%, see [Phase 14](#phase-14--automated-testing--integration) |
 | Deployment & Portfolio (Phase 15) | Packaging and runbook prepared; nothing deployed | Master table below predates this work |
 
 Release gates and blockers are tracked in [release-readiness.md](release-readiness.md).
@@ -40,11 +40,11 @@ Release gates and blockers are tracked in [release-readiness.md](release-readine
 | 10 | Player Comparison | Complete | 100% (9/9) | None |
 | 11 | Overview & Games | Complete | 100% (9/9) | None |
 | 12 | Accessibility Audit | Verification Pending | 90% (9/10) | VoiceOver pass needs a person |
-| 13 | Performance & Security | In Progress | 67% (8/12) | Query profiling, cache tuning, rendering, CORS test, Web Vitals |
-| 14 | Testing & Integration | In Progress | 100% (10/10) | Frontend coverage 71%, threshold 80% |
+| 13 | Performance & Security | In Progress | 75% (9/12) | Query profiling, cache tuning, rendering, Web Vitals |
+| 14 | Testing & Integration | Complete | 100% (10/10) | None |
 | 15 | Deployment & Portfolio | Not Started | 0% (0/14) | Release gates |
 
-**Overall:** 163 / 182 verified deliverables = **90%**.
+**Overall:** 164 / 182 verified deliverables = **90%**.
 
 Progress = verified completed deliverables ÷ required deliverables, rounded. Allowed statuses: Not Started, In Progress, Blocked, Verification Pending, Complete. Criterion results: Pass, Fail, Not Verified.
 
@@ -701,7 +701,7 @@ The "recent games" block from the original design was folded into the game log, 
 
 ### Phase 13 — Performance, Security & Reliability
 
-**Status:** In Progress · **Progress:** 67% (8/12) · **Dependencies:** Core functionality
+**Status:** In Progress · **Progress:** 75% (9/12) · **Dependencies:** Core functionality
 
 #### Deliverables
 
@@ -711,7 +711,7 @@ The "recent games" block from the original design was folded into the game log, 
 - [ ] Cache tuning: the in-process cache exists ([ADR 0004](decisions/0004-in-process-cache.md)); its sizes and lifetimes haven't been tuned against measurements
 - [ ] Image and chart rendering optimization
 - [x] Rate limiting: per-client and global token buckets (`app/services/rate_limit.py`) instead of `slowapi`; `tests/api/test_rate_limit.py`
-- [ ] CORS validation: allowed origins default to none and browsers reach the API through the Next.js proxy, but no test checks it
+- [x] CORS validation: `tests/unit/test_cors.py` checks that by default no other site gets CORS headers or a preflight, and that a configured origin is the only one allowed, for GET and POST only. Browsers reach the API through the Next.js proxy
 - [x] Secrets in environment only; secret scan: gitleaks over the full history in the CI `security` job
 - [x] Ingestion failure tests: `tests/integration/test_ingestion.py` (partial responses, source failures, mid-transaction rollback) and `test_sync.py` (abandoned and failed runs)
 - [x] Inference failure tests: `tests/api/test_failure_paths.py` (missing or corrupt artifacts, unexpected errors)
@@ -733,13 +733,13 @@ The "recent games" block from the original design was folded into the game log, 
 | Pool within configured limits | Yes | Pool timeout returns 503 `database_busy` (`test_failure_paths.py`) | Pass |
 | Failed ingestion corrupts data | Never | Never in tests: partial responses write nothing and failures roll back (`test_ingestion.py`) | Pass |
 
-**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (4 deliverables and Core Web Vitals open)
+**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (3 deliverables and Core Web Vitals open)
 
 ---
 
 ### Phase 14 — Automated Testing & Integration
 
-**Status:** In Progress · **Progress:** 100% (10/10) · **Dependencies:** Integrated features
+**Status:** Complete · **Progress:** 100% (10/10) · **Dependencies:** Integrated features
 
 #### Deliverables
 
@@ -760,14 +760,14 @@ The "recent games" block from the original design was folded into the game log, 
 |---|---|---|---|
 | Critical-path tests passing | 100% | Every CI job passed at `467bcd7`, the latest completed run on main (2026-11-10) | Pass |
 | Backend business-logic coverage | ≥ 85% | 92% of `backend/app` (measured over all application code, not only business logic) | Pass |
-| Frontend business-logic coverage | ≥ 80% | 71% statements, 73% lines over `src/lib` and `src/components/data` | Fail |
+| Frontend business-logic coverage | ≥ 80% | 91% statements, 92% lines over `src/lib` and `src/components/data` (was 76% and 78%; `tests/unit/data-components.test.tsx`) | Pass |
 | Migrations tested on clean DB | 100% | `tests/integration/test_migrations.py`; the full-stack suite also migrates an empty database | Pass |
 | Primary workflows covered by E2E | 100% | Search, profile, predictions, compare, models, games, teams and overview each have a spec; the prediction workflow also runs against the real backend | Pass |
 | CI on pull requests | Yes | Yes | Pass |
 | Failing required checks | 0 | 0 at `467bcd7` | Pass |
 | Known release-blocking defects | 0 | 0 open defects; the release blockers in [release-readiness.md](release-readiness.md) are deployment and manual-check items | Pass |
 
-**Evidence:** CI run 42928987920 at `467bcd7`, [test-report.md](test-report.md). · **Decision:** In Progress (frontend coverage below threshold)
+**Evidence:** CI run 42928987920 at `467bcd7`, [test-report.md](test-report.md); frontend coverage measured locally on 2026-11-29 with `npm run test:coverage`. · **Decision:** Complete
 
 ---
 
