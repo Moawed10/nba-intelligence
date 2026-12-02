@@ -77,7 +77,7 @@ services:
       context: ./frontend
       args:
         API_INTERNAL_URL: http://api:8000
-        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-nbaintelligence.support@gmail.com}
         NEXT_PUBLIC_REPOSITORY_URL: ${NEXT_PUBLIC_REPOSITORY_URL:-}
     restart: unless-stopped
     logging: *logging

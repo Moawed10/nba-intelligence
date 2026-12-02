@@ -64,6 +64,7 @@ Frontend settings (`frontend/.env.local`):
 | `API_INTERNAL_URL` | Where the Next.js server proxies `/api/v1`. **Fixed at build time**, because rewrites are compiled into the build |
 | `NEXT_DIST_DIR` | Optional build directory, used to keep separate builds apart |
 | `NEXT_PUBLIC_REPOSITORY_URL` | Optional source-code link on `/about` |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Public contact address on `/about` and for "Report" on fan posts; hidden when unset. **Fixed at build time.** Docker builds use `nbaintelligence.support@gmail.com` unless `NEXT_PUBLIC_CONTACT_EMAIL` is set in `.env` |
 
 ## 4. Data
 
