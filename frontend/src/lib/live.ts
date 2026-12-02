@@ -17,9 +17,27 @@ export function shouldFollow(game: GameSummary): boolean {
   return untilTipoff < BEFORE_TIPOFF_MS && untilTipoff > -LONGEST_GAME_MS;
 }
 
+export function stoppageText(game: GameSummary): string | null {
+  const stoppage = game.live_stoppage;
+  if (!stoppage) return null;
+  const team = [game.home.team, game.away.team].find((t) => t.id === stoppage.team_id)?.name;
+  switch (stoppage.reason) {
+    case "timeout":
+      return team ? `${team} timeout` : "Timeout";
+    case "foul":
+      return team ? `Foul on the ${team}` : "Foul";
+    case "free_throws":
+      return team ? `${team} free throws` : "Free throws";
+    case "review":
+      return "Replay review";
+  }
+}
+
 export function liveLabel(game: GameSummary): string {
   if (!isLive(game)) return "Waiting for the final score";
-  return game.live_status ? `Live · ${game.live_status}` : "Live";
+  if (!game.live_status) return "Live";
+  const why = stoppageText(game);
+  return why ? `Live · ${game.live_status} · ${why}` : `Live · ${game.live_status}`;
 }
 
 const CLOCK = /^(.*\S)\s+(\d{1,2}):(\d{2})$/;

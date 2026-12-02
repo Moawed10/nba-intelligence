@@ -284,6 +284,7 @@ class LiveGame:
     status: GameStatus
     status_text: str
     scores: dict[int, int]
+    stoppage: dict[str, Any] | None = None
 
 
 def transform_scoreboard(games: pd.DataFrame, teams: pd.DataFrame) -> dict[str, LiveGame]:
@@ -340,6 +341,41 @@ def transform_live_scoreboard(payload: dict[str, Any]) -> tuple[date | None, dic
         day = None
     games = (_live_game(game) for game in board.get("games") or [])
     return day, dict(game for game in games if game)
+
+
+STOPPAGES = {"timeout": "timeout", "foul": "foul", "freethrow": "free_throws",
+             "instantreplay": "review"}  # fmt: skip
+FREE_THROW = re.compile(r"(\d+) of (\d+)")
+
+
+def _seconds(value: Any) -> int | None:
+    match = LIVE_CLOCK.fullmatch(str(value or "").strip())
+    return int(match[1]) * 60 + int(match[2]) if match else None
+
+
+def live_clock_at(payload: dict[str, Any]) -> tuple[int, int] | None:
+    """A live box score's period and whole seconds left, to tell a held clock from a moving one."""
+    game = payload.get("game") or {}
+    seconds, period = _seconds(game.get("gameClock")), to_int(game.get("period"))
+    return (period, seconds) if seconds is not None and period else None
+
+
+def transform_stoppage(payload: dict[str, Any], at: tuple[int, int]) -> dict[str, Any] | None:
+    """Why the clock is held at `at`, from the last play-by-play action if it happened at that
+    same moment: a timeout, a foul, free throws still to shoot or a replay review, with the team.
+    Anything else, or an action at another time, explains nothing."""
+    actions = (payload.get("game") or {}).get("actions") or []
+    if not actions:
+        return None
+    last = max(actions, key=lambda a: to_int(a.get("orderNumber")) or 0)
+    reason = STOPPAGES.get(str(last.get("actionType") or "").lower())
+    if reason is None or (to_int(last.get("period")), _seconds(last.get("clock"))) != at:
+        return None
+    if reason == "free_throws":
+        shot = FREE_THROW.search(str(last.get("subType") or ""))
+        if not shot or int(shot[1]) >= int(shot[2]):
+            return None
+    return {"reason": reason, "team_id": to_int(last.get("teamId")) or None}
 
 
 def transform_live_boxscore(payload: dict[str, Any]) -> dict[str, LiveGame]:

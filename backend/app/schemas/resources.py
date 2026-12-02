@@ -164,12 +164,21 @@ class GameTeam(BaseModel):
     score: int | None
 
 
+class LiveStoppage(BaseModel):
+    """Why a live game's clock is stopped, when the play-by-play says: a timeout, a foul, free
+    throws still to shoot or a replay review. The team called it, fouled or shoots."""
+
+    reason: Literal["timeout", "foul", "free_throws", "review"]
+    team_id: int | None
+
+
 class GameSummary(BaseModel):
     id: str
     game_date: date
     tipoff_at: datetime | None
     status: GameStatus
     live_status: str | None
+    live_stoppage: LiveStoppage | None = None
     season: str
     season_type: SeasonType
     home: GameTeam

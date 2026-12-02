@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LiveLabel } from "@/components/data/live-label";
 import type { GameSummary } from "@/lib/api/types";
-import { CLOCK_COAST_MS, formatLiveClock, parseLiveClock, runningClock } from "@/lib/live";
+import {
+  CLOCK_COAST_MS,
+  formatLiveClock,
+  liveLabel,
+  parseLiveClock,
+  runningClock,
+  stoppageText,
+} from "@/lib/live";
 
 describe("live clock", () => {
   it("reads the period and the time left from the live status", () => {
@@ -59,5 +66,40 @@ describe("LiveLabel", () => {
     render(<LiveLabel game={game("Half")} />);
     act(() => vi.advanceTimersByTime(5_000));
     expect(screen.getByText("Live · Half")).toBeInTheDocument();
+  });
+});
+
+const stopped = (reason: "timeout" | "foul" | "free_throws" | "review", team_id: number | null) =>
+  ({
+    status: "in_progress",
+    live_status: "Q1 3:07",
+    live_stoppage: { reason, team_id },
+    home: { team: { id: 1, name: "76ers" }, score: 20 },
+    away: { team: { id: 2, name: "Grizzlies" }, score: 13 },
+  }) as GameSummary;
+
+describe("why the clock stopped", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("names the reason and the team in plain words", () => {
+    expect(liveLabel(stopped("timeout", 2))).toBe("Live · Q1 3:07 · Grizzlies timeout");
+    expect(liveLabel(stopped("timeout", null))).toBe("Live · Q1 3:07 · Timeout");
+    expect(liveLabel(stopped("foul", 1))).toBe("Live · Q1 3:07 · Foul on the 76ers");
+    expect(liveLabel(stopped("free_throws", 2))).toBe("Live · Q1 3:07 · Grizzlies free throws");
+    expect(liveLabel(stopped("review", 1))).toBe("Live · Q1 3:07 · Replay review");
+    expect(stoppageText(game("Q1 3:07"))).toBeNull();
+  });
+
+  it("holds the clock while the game is stopped", () => {
+    const { rerender } = render(<LiveLabel game={game("Q1 3:20")} />);
+    rerender(<LiveLabel game={game("Q1 3:07")} />);
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(screen.getByText("Live · Q1 3:04")).toBeInTheDocument();
+
+    rerender(<LiveLabel game={stopped("timeout", 2)} />);
+    expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
   });
 });

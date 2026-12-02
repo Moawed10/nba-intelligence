@@ -165,6 +165,7 @@ class FakeSource:
     live_frames: list[pd.DataFrame] = field(default_factory=list)
     live_board: dict[str, Any] = field(default_factory=dict)
     live_boxes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    live_plays: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def fetch_live(self, endpoint_cls: type, **params: Any) -> dict[str, Any]:
         self.calls.append({"endpoint": endpoint_cls.__name__, **params})
@@ -174,6 +175,10 @@ class FakeSource:
             if params["game_id"] not in self.live_boxes:
                 raise NonRetryableSourceError("HTTP 403")
             return self.live_boxes[params["game_id"]]
+        if endpoint_cls.__name__ == "PlayByPlay":
+            if params["game_id"] not in self.live_plays:
+                raise NonRetryableSourceError("HTTP 403")
+            return self.live_plays[params["game_id"]]
         return self.live_board
 
     def fetch(self, endpoint_cls: type, *, cacheable: bool = False, **params: Any) -> FetchResult:

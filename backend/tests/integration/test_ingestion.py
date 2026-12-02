@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text
@@ -379,3 +379,30 @@ def test_a_box_score_refused_after_tip_off_is_logged(engine, source, caplog, mon
         jobs.log.removeHandler(caplog.handler)
     refused = {r.game_id for r in caplog.records if r.msg == "live box score refused after tip-off"}
     assert refused == tipped
+
+
+def test_a_clock_held_across_polls_says_why(engine, source):
+    run_schedule(engine, source, schedule(GAMES, status=1))
+    box = live_box(GAMES[0], 2, "Q2 7:01", 30, 28, "PT07M01.00S")
+    box["game"]["period"] = 2
+    source.live_boxes = {GAMES[0].id: box}
+    source.live_frames = scoreboard(GAMES, 1, "7:30 pm ET", 0, 0)
+    timeout = {"orderNumber": 9, "period": 2, "clock": "PT07M01.00S", "actionType": "timeout",
+               "subType": "full", "teamId": GAMES[0].away}  # fmt: skip
+    source.live_plays = {GAMES[0].id: {"game": {"actions": [timeout]}}}
+
+    def stoppage():
+        with Session(engine) as s:
+            return (s.get(Game, GAMES[0].id).provider_status or {}).get("stoppage")
+
+    source.calls.clear()
+    jobs.poll_live_scores(engine, source, ALL_DATES, LIVE_NOW)
+    assert "PlayByPlay" not in [c["endpoint"] for c in source.calls], "a new clock asks nothing"
+    assert stoppage() is None
+
+    jobs.poll_live_scores(engine, source, ALL_DATES, LIVE_NOW + timedelta(seconds=5))
+    assert stoppage() == {"reason": "timeout", "team_id": GAMES[0].away}
+
+    box["game"]["gameClock"], box["game"]["gameStatusText"] = "PT06M50.00S", "Q2 6:50"
+    jobs.poll_live_scores(engine, source, ALL_DATES, LIVE_NOW + timedelta(seconds=10))
+    assert stoppage() is None

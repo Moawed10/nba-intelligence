@@ -1195,6 +1195,16 @@
             ],
             "title": "Live Status"
           },
+          "live_stoppage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStoppage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "meta": {
             "$ref": "#/components/schemas/Meta"
           },
@@ -1572,6 +1582,16 @@
               }
             ],
             "title": "Live Status"
+          },
+          "live_stoppage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStoppage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "season": {
             "title": "Season",
@@ -2383,6 +2403,38 @@
           "interval_coverage"
         ],
         "title": "LiveStat",
+        "type": "object"
+      },
+      "LiveStoppage": {
+        "description": "Why a live game's clock is stopped, when the play-by-play says: a timeout, a foul, free\nthrows still to shoot or a replay review. The team called it, fouled or shoots.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "timeout",
+              "foul",
+              "free_throws",
+              "review"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          }
+        },
+        "required": [
+          "reason",
+          "team_id"
+        ],
+        "title": "LiveStoppage",
         "type": "object"
       },
       "MatchupDefender": {

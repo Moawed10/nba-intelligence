@@ -70,6 +70,8 @@ The `cdn.nba.com` requests use their own session that keeps no cookies. stats.nb
 
 The stored status reads like `Q2 6:25`, with the feed's last-minute form (`Q2 :24.2`) rewritten as `Q2 0:24`. The feed stamps the clock at each play, so between stamps the page counts it down itself, but only after it has seen the clock move, and each new stamp resets it. During play a stamp comes every 5 to 12 seconds, so after 12 seconds without one the page shows the last stamp again and holds it: a timeout or free throws stop the clock there rather than on a time the game never reached. (Until 2026-12-01 it counted on for 20 seconds and then froze, so every stoppage left the ticker up to 20 seconds ahead.)
 
+When a game's clock reads the same as at the previous poll, the poll also fetches that game's `cdn.nba.com` play-by-play, so a game in play costs no extra request. If the latest action happened at that same moment and is a timeout, a foul, a free throw with more to shoot, or a replay review, it is stored as `provider_status.stoppage` with the team, and the API returns it as `live_stoppage` while the game is live. Pages show it next to the clock ("Cavaliers timeout", "Foul on the 76ers") and hold the clock still instead of counting it down. Anything else (a rebound, a substitution) explains nothing, so no reason is shown.
+
 The same box score reply is stored in `live_box_scores`, one snapshot per game replaced on every poll, for the game page's live box score. It never touches `player_game_stats`, which holds only the official box score once a game is final.
 
 ## Game lifecycle
