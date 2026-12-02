@@ -19,13 +19,13 @@ export function TopNav() {
     <header className="material-nav sticky top-0 z-40 border-b border-border">
       <div className="mx-auto flex h-16 max-w-[84rem] items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:gap-5 lg:px-8">
         <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2">
-          <BrandMark className="size-7" />
+          <BrandMark className="size-7 md:size-6 xl:size-7" />
           {/* Wordmark only on phones and wide screens; at tablet width the five links need the room. */}
           <BrandWordmark className="h-[1.05rem] w-auto text-foreground max-[359px]:hidden sm:h-[1.2rem] md:hidden xl:block" />
           <span className="sr-only">NBA Intelligence</span>
         </Link>
 
-        <div className="ml-auto flex items-center md:ml-0 lg:w-70 xl:w-96">
+        <div className="ml-auto flex items-center md:ml-0 lg:w-72 xl:w-96">
           <CommandSearch />
         </div>
 

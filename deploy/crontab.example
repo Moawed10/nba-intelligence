@@ -1,0 +1,11 @@
+# Install with `crontab deploy/crontab.example` after replacing /srv/nba-intelligence if the
+# project lives elsewhere. Times are the server's clock (UTC on most hosts).
+
+# Health checks every 5 minutes, reported to healthchecks.io.
+*/5 * * * * /srv/nba-intelligence/deploy/ops-check.sh > /dev/null 2>&1
+
+# Database backup at 04:00, copied off the server.
+0 4 * * * /srv/nba-intelligence/deploy/offsite-backup.sh >> /srv/nba-intelligence/backups/backup.log 2>&1
+
+# On the 1st of each month, also restore the newest backup into a scratch database to prove it works.
+30 4 1 * * /srv/nba-intelligence/deploy/offsite-backup.sh --check >> /srv/nba-intelligence/backups/backup.log 2>&1

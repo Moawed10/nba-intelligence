@@ -1,6 +1,14 @@
 name: nba-intelligence
 
+# Docker keeps container logs forever by default; cap them so they can't fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 x-backend: &backend
+  logging: *logging
   build:
     context: ./backend
     args:
@@ -9,7 +17,9 @@ x-backend: &backend
     NBA_DATABASE_URL: postgresql+psycopg://nba:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/nba_intelligence
     NBA_LOG_JSON: "true"
     NBA_API_DOCS_ENABLED: "false"
-    NBA_TRUSTED_PROXY_IPS: '["172.30.0.10"]'
+    # The web container, and Caddy in front of it (the edge profile): the API skips these hops in
+    # X-Forwarded-For and rate-limits the first address it doesn't trust.
+    NBA_TRUSTED_PROXY_IPS: '["172.30.0.10", "172.30.0.11"]'
   volumes:
     - model-data:/data
   networks: [internal]
@@ -18,6 +28,7 @@ services:
   db:
     image: postgres:16
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: nba
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -66,12 +77,15 @@ services:
       context: ./frontend
       args:
         API_INTERNAL_URL: http://api:8000
-        NEXT_PUBLIC_CONTACT_EMAIL: ${CONTACT_EMAIL:-nbaintelligence.support@gmail.com}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${NEXT_PUBLIC_CONTACT_EMAIL:-nbaintelligence.support@gmail.com}
+        NEXT_PUBLIC_REPOSITORY_URL: ${NEXT_PUBLIC_REPOSITORY_URL:-}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api: { condition: service_healthy }
+    # Reachable only from the server itself; visitors come in through Caddy (the edge profile).
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     networks:
       internal:
         ipv4_address: 172.30.0.10
@@ -86,9 +100,35 @@ services:
       retries: 5
       start_period: 20s
 
+  # HTTPS in front of the site, with certificates from Let's Encrypt. Started with
+  # `docker compose --profile edge up -d`; CI runs without it. Caddy sets X-Forwarded-For to the
+  # address that connected to it and ignores any value a visitor sends.
+  edge:
+    image: caddy:2
+    profiles: [edge]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    networks:
+      internal:
+        ipv4_address: 172.30.0.11
+
 volumes:
   db-data:
   model-data:
+  caddy-data:
+  caddy-config:
 
 networks:
   internal:

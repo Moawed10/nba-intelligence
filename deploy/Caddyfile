@@ -1,0 +1,16 @@
+# HTTPS for the site. SITE_DOMAIN comes from .env; Caddy gets and renews the certificate itself
+# once the domain's DNS points at this server and ports 80 and 443 are open.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Caddy replaces any X-Forwarded-For a visitor sends with the address that connected to it,
+	# so the API's per-visitor forecast limit can't be dodged with a made-up header.
+	reverse_proxy web:3000
+}
