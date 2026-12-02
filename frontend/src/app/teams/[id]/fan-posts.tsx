@@ -65,7 +65,8 @@ export function FanPostsSection({ data, teamName }: { data: FanPosts; teamName: 
         Public {data.source} posts from the past week that mention the team, ranked by likes, reposts and
         replies, with newer posts counting more. Filtered automatically, so it isn&apos;t a survey of all
         fans, and the views belong to their authors.
-        {CONTACT_EMAIL && " Report a post that shouldn't be here and it will be reviewed and removed if it breaks the rules."}
+        {CONTACT_EMAIL &&
+          " Report a post that shouldn't be here and it will be reviewed and removed if it breaks the rules."}
       </p>
     </div>
   );

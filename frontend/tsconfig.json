@@ -40,7 +40,11 @@
     ".next-live/types/**/*.ts",
     ".next-live/dev/types/**/*.ts",
     ".next-fullstack/types/**/*.ts",
-    ".next-fullstack/dev/types/**/*.ts"
+    ".next-fullstack/dev/types/**/*.ts",
+    ".next-phone/types/**/*.ts",
+    ".next-phone/dev/types/**/*.ts",
+    ".next-e2e-check/types/**/*.ts",
+    ".next-e2e-check/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

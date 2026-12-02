@@ -39,7 +39,12 @@ function shiftDate(date: string, days: number): string {
 }
 
 function LiveDot() {
-  return <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-primary motion-safe:animate-pulse" />;
+  return (
+    <span
+      aria-hidden
+      className="mr-1.5 inline-block size-2 rounded-full bg-primary motion-safe:animate-pulse"
+    />
+  );
 }
 
 function statusLabel(game: GameSummary): ReactNode {
@@ -75,7 +80,12 @@ function GameChip({
         <TeamMark team={entry.team} size="xs" />
         <span className={cn("flex-1 text-left", won && "font-semibold")}>{entry.team.abbreviation}</span>
         {showScore && (
-          <span className={cn("numeral text-headline", won || !final ? "text-foreground" : "text-muted-foreground")}>
+          <span
+            className={cn(
+              "numeral text-headline",
+              won || !final ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
             {entry.score}
           </span>
         )}
@@ -190,9 +200,7 @@ function Matchup({
               {isLive(game) && <LiveDot />}
               {statusLabel(game)}
             </p>
-            {isLive(game) && (
-              <p className="text-footnote text-muted-foreground">Updates automatically</p>
-            )}
+            {isLive(game) && <p className="text-footnote text-muted-foreground">Updates automatically</p>}
             {pageLink && (
               <p className="mt-1 text-footnote text-muted-foreground">
                 {formatGameDate(game.game_date, true)}
@@ -361,9 +369,7 @@ function ScoreForecast({
         </Heading>
         <p className="text-footnote text-muted-foreground">Made before tip-off</p>
       </div>
-      <p className="display text-title1">
-        {headline}
-      </p>
+      <p className="display text-title1">{headline}</p>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         {[away, home].map((side, i) => (
           <div
@@ -376,7 +382,9 @@ function ScoreForecast({
             <TeamMark team={side.team} size="md" />
             <div className="min-w-0">
               <p className="text-subhead text-muted-foreground">{side.team.name}</p>
-              <p className="numeral text-[clamp(2.5rem,5vw,3.5rem)] text-primary">{Math.round(side.points)}</p>
+              <p className="numeral text-[clamp(2.5rem,5vw,3.5rem)] text-primary">
+                {Math.round(side.points)}
+              </p>
             </div>
           </div>
         ))}
@@ -456,7 +464,10 @@ function PredictionReview({ game, headingLevel }: { game: GameSummary; headingLe
   const favorite = f.home_win_probability >= 0.5 ? game.home.team : game.away.team;
   const chance = Math.round(Math.max(f.home_win_probability, 1 - f.home_win_probability) * 100);
   return (
-    <section aria-labelledby={`review-${game.id}`} className="space-y-4 rounded-lg border border-border p-4 sm:p-5">
+    <section
+      aria-labelledby={`review-${game.id}`}
+      className="space-y-4 rounded-lg border border-border p-4 sm:p-5"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <Heading id={`review-${game.id}`} className="kicker text-primary">
           How the prediction did
@@ -521,7 +532,11 @@ function PlayerShortcuts({ game, headingLevel }: { game: GameSummary; headingLev
       </Heading>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy={leaders.isPending}>
         {teams.map((team, i) => (
-          <ul key={team.id} className="min-w-0 space-y-2" aria-label={`${team.city} ${team.name} leading scorers`}>
+          <ul
+            key={team.id}
+            className="min-w-0 space-y-2"
+            aria-label={`${team.city} ${team.name} leading scorers`}
+          >
             {(leaders.data?.[i].leaders ?? []).map((l) => (
               <li key={l.player_id}>
                 <Link
@@ -655,7 +670,10 @@ function BoxScoreTables({ box }: { box: BoxScore }) {
                 .sort((a, b) => b.minutes - a.minutes)
                 .map((p) => (
                   <tr key={p.player_id} className="border-b border-border/50">
-                    <th scope="row" className="sticky left-0 z-10 bg-cell py-1.5 pr-3 text-left font-normal whitespace-nowrap">
+                    <th
+                      scope="row"
+                      className="sticky left-0 z-10 bg-cell py-1.5 pr-3 text-left font-normal whitespace-nowrap"
+                    >
                       <Link href={`/players/${p.player_id}`} className="hover:text-primary">
                         {p.full_name}
                       </Link>
@@ -883,9 +901,7 @@ export function LeadersBoard({ initial }: { initial: Leaders }) {
                   </span>
                 </span>
                 <span className="text-right">
-                  <span className="numeral block text-title1">
-                    {formatStat(leader.value)}
-                  </span>
+                  <span className="numeral block text-title1">{formatStat(leader.value)}</span>
                   <span className="block text-footnote text-muted-foreground tabular-nums">
                     {Math.round(leader.total).toLocaleString("en-US")} {label} in {leader.games_played} GP
                   </span>
@@ -900,8 +916,8 @@ export function LeadersBoard({ initial }: { initial: Leaders }) {
       )}
       {data && (
         <p className="text-footnote text-muted-foreground">
-          {unit} per game, {data.season} regular season, with season totals underneath. Qualified players have at least {data.minimum_games}{" "}
-          games ({data.qualified_players} players).
+          {unit} per game, {data.season} regular season, with season totals underneath. Qualified players have
+          at least {data.minimum_games} games ({data.qualified_players} players).
         </p>
       )}
     </div>

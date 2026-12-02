@@ -90,7 +90,8 @@ export default function AboutPage() {
         </h2>
         <div className="mt-2 max-w-3xl space-y-3 text-subhead leading-relaxed text-muted-foreground">
           <p>
-            There are no accounts, no cookies, no ads and no analytics. Nothing you do here is tracked or sold.
+            There are no accounts, no cookies, no ads and no analytics. Nothing you do here is tracked or
+            sold.
           </p>
           <p>
             Your light or dark theme choice is saved in your own browser and never sent to us. Player photos
