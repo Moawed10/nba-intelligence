@@ -15,12 +15,14 @@ from app.config import get_settings
 from app.db import api_engine
 from app.logging import configure_logging
 from app.services.cache import VersionedCache
+from app.version import running_commit
 
 log = logging.getLogger("app.access")
 REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
+    running_commit()
     settings = get_settings()
     docs = settings.api_docs_enabled
     app = FastAPI(

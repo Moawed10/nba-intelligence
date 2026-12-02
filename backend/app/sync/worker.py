@@ -5,6 +5,7 @@ through `run_job`, whose per-job advisory lock keeps concurrent workers from dup
 """
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -33,6 +34,7 @@ from app.models import (
     SyncSchedule,
 )
 from app.services import game_forecasts, prediction_lifecycle
+from app.version import running_commit
 
 log = logging.getLogger(__name__)
 
@@ -375,9 +377,34 @@ def next_live_wait(failures: int, active: bool) -> float:
     return LIVE_POLL_SECONDS if active else LIVE_IDLE_SECONDS
 
 
+# A loop that hasn't finished a pass in this long is stuck, not slow: the slowest main-lane job
+# (forecasts) takes about 12 minutes, and a live poll at most a minute with backoff.
+STALL_LIMITS = {"main": 3600.0, "live": 600.0}
+heartbeats: dict[str, float] = {}
+
+
+def stalled_loops(beats: dict[str, float], now: float) -> list[str]:
+    late = {loop for loop, beat in beats.items() if now - beat > STALL_LIMITS.get(loop, now)}
+    return sorted(late)
+
+
+def run_watchdog(
+    exit: Callable[[int], Any] = os._exit, sleep: Callable[[float], None] = time.sleep
+) -> None:
+    """Exits the process when a loop stops making progress, so Docker or launchd restarts it.
+    Both only restart a process that has exited; a hung one would otherwise sit there for good."""
+    while True:
+        sleep(60)
+        stalled = stalled_loops(heartbeats, time.monotonic())
+        if stalled:
+            log.error("worker loop stalled; exiting to be restarted", extra={"loops": stalled})
+            exit(1)
+
+
 def run_live_scores(engine: Engine, client: StatsSource) -> None:
     failures = 0
     while True:
+        heartbeats["live"] = time.monotonic()
         active = False
         started = time.monotonic()
         try:
@@ -397,6 +424,8 @@ def run_lane(
 ) -> None:
     lane = [job for job in JOBS if in_lane(job, background)]
     while True:
+        if not background:
+            heartbeats["main"] = time.monotonic()
         try:
             outcomes = run_due(engine, client, background=background)
             if outcomes:
@@ -419,7 +448,8 @@ def run_forever(
     background_client: StatsSource,
     max_sleep: float = 30.0,
 ) -> None:
-    log.info("sync worker started", extra={"jobs": list(JOBS)})
+    log.info("sync worker started", extra={"jobs": list(JOBS), "commit": running_commit()})
+    threading.Thread(target=run_watchdog, daemon=True).start()
     threading.Thread(target=run_live_scores, args=(engine, live_client), daemon=True).start()
     threading.Thread(
         target=run_lane, args=(engine, background_client, True, max_sleep), daemon=True

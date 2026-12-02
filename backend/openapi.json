@@ -1184,6 +1184,19 @@
             "title": "Id",
             "type": "string"
           },
+          "live_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the live feed last answered for this game, while it is live. Halftime and timeouts change nothing but still count; an old time means the feed has failed.",
+            "title": "Live Checked At"
+          },
           "live_status": {
             "anyOf": [
               {
@@ -1572,6 +1585,19 @@
             "title": "Id",
             "type": "string"
           },
+          "live_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the live feed last answered for this game, while it is live. Halftime and timeouts change nothing but still count; an old time means the feed has failed.",
+            "title": "Live Checked At"
+          },
           "live_status": {
             "anyOf": [
               {
@@ -1657,6 +1683,17 @@
       },
       "Health": {
         "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
           "status": {
             "const": "ok",
             "title": "Status",

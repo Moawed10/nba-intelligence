@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import Select, func, or_, select
@@ -42,10 +42,11 @@ LIVE_LIMIT = 20
 def _summary_query() -> Select:
     home, away = aliased(Team), aliased(Team)
     return (
-        select(Game, Season.label, home, away)
+        select(Game, Season.label, home, away, LiveBoxScore.observed_at)
         .join(Season, Season.id == Game.season_id)
         .join(home, home.id == Game.home_team_id)
         .join(away, away.id == Game.away_team_id)
+        .outerjoin(LiveBoxScore, LiveBoxScore.game_id == Game.id)
     )
 
 
@@ -62,7 +63,10 @@ def _live_stoppage(game: Game) -> LiveStoppage | None:
     return LiveStoppage(**stoppage)
 
 
-def _summary(game: Game, season: str, home: Team, away: Team) -> GameSummary:
+def _summary(
+    game: Game, season: str, home: Team, away: Team, live_checked: datetime | None = None
+) -> GameSummary:
+    live = game.status == GameStatus.in_progress
     return GameSummary(
         id=game.id,
         game_date=game.game_date,
@@ -70,6 +74,7 @@ def _summary(game: Game, season: str, home: Team, away: Team) -> GameSummary:
         status=game.status,
         live_status=_live_status(game),
         live_stoppage=_live_stoppage(game),
+        live_checked_at=live_checked if live else None,
         season=season,
         season_type=game.season_type,
         home=GameTeam(team=team_ref(home), score=game.home_score),
@@ -136,7 +141,7 @@ def live(ctx: Context) -> list[GameSummary]:
     return [_summary(*r) for r in rows]
 
 
-def _game_or_404(session: Session, game_id: str) -> tuple[Game, str, Team, Team]:
+def _game_or_404(session: Session, game_id: str) -> tuple[Game, str, Team, Team, datetime | None]:
     row = session.execute(_summary_query().where(Game.id == game_id)).first()
     if row is None:
         raise not_found("game", game_id)
@@ -155,7 +160,7 @@ def game_detail(ctx: Context, game_id: str) -> GameDetail:
     )
 
 
-def _live_boxscore(ctx: Context, row: tuple[Game, str, Team, Team]) -> BoxScore:
+def _live_boxscore(ctx: Context, row: tuple[Game, str, Team, Team, datetime | None]) -> BoxScore:
     """The live feed's latest snapshot of a game in progress. Read fresh on every request: live
     polls don't change data_version, so the cache would hold a stale snapshot."""
     game = row[0]

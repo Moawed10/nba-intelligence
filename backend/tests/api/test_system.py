@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 
 from app.main import create_app
 from app.services import teams
+from app.version import running_commit
 from tests.api.conftest import STAR
 
 pytestmark = pytest.mark.integration
@@ -45,7 +46,9 @@ def test_every_endpoint_is_documented_and_only_predictions_write(client):
 
 
 def test_health_and_readiness(client):
-    assert client.get("/api/v1/health").json() == {"status": "ok"}
+    health = client.get("/api/v1/health").json()
+    assert health["status"] == "ok"
+    assert health["commit"] == running_commit() and len(health["commit"] or "") == 12
     ready = client.get("/api/v1/readiness")
     assert ready.status_code == 200 and ready.json()["checks"]["database"] == "ok"
     assert ready.headers["Cache-Control"] == "no-store"

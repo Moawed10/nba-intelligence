@@ -4,9 +4,11 @@ import argparse
 import json
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
@@ -172,18 +174,29 @@ def ops_check_command() -> int:
     return 1 if any(c.status == "fail" for c in checks) else 0
 
 
-def source_check_command() -> int:
+def source_check_command(client: NBAStatsClient | None = None) -> int:
+    """Whether this host reaches both NBA sources: stats.nba.com for box scores and schedules,
+    and the cdn.nba.com live feed for in-game scores. Either can be blocked on its own."""
+    from nba_api.live.nba.endpoints.scoreboard import ScoreBoard
     from nba_api.stats.endpoints import CommonTeamYears
 
-    started = time.perf_counter()
-    try:
-        result = NBAStatsClient(max_attempts=1).fetch(CommonTeamYears)
-    except Exception as error:
-        print(json.dumps({"reachable": False, "error": type(error).__name__}))
-        return 1
-    elapsed = round(time.perf_counter() - started, 2)
-    print(json.dumps({"reachable": True, "rows": len(result.frames[0]), "seconds": elapsed}))
-    return 0
+    source = client or NBAStatsClient(max_attempts=1)
+
+    def probe(read: Callable[[], int]) -> dict[str, Any]:
+        started = time.perf_counter()
+        try:
+            rows = read()
+        except Exception as error:
+            return {"reachable": False, "error": type(error).__name__}
+        return {"reachable": True, "rows": rows, "seconds": round(time.perf_counter() - started, 2)}
+
+    checks = {
+        "stats": probe(lambda: len(source.fetch(CommonTeamYears).frames[0])),
+        "live": probe(lambda: len(source.fetch_live(ScoreBoard)["scoreboard"]["games"])),
+    }
+    reachable = all(c["reachable"] for c in checks.values())
+    print(json.dumps({"reachable": reachable, **checks}))
+    return 0 if reachable else 1
 
 
 def openapi_json() -> str:
