@@ -9,7 +9,7 @@
 #   sh scripts/launchd.sh status      show whether each is running
 set -eu
 
-BACKEND="$(cd "$(dirname "$0")/.." && pwd)"
+BACKEND="$(cd "$(dirname "$0")/.." && pwd -P)"
 AGENTS="$HOME/Library/LaunchAgents"
 DOMAIN="gui/$(id -u)"
 WORKER="com.nba-intelligence.worker"
@@ -43,7 +43,7 @@ case "${1:-}" in
     mkdir -p "$AGENTS" "$BACKEND/.cache"
     plist "$WORKER" sync-worker.log /usr/bin/caffeinate -i "$BACKEND/.venv/bin/python" -m app.cli sync-worker \
       > "$AGENTS/$WORKER.plist"
-    plist "$API" api.log "$BACKEND/.venv/bin/uvicorn" --factory app.main:build --port 8000 \
+    plist "$API" api.log "$BACKEND/.venv/bin/python" -m uvicorn --factory app.main:build --port 8000 \
       > "$AGENTS/$API.plist"
     for label in "$WORKER" "$API"; do
       launchctl bootout "$DOMAIN/$label" 2>/dev/null || true

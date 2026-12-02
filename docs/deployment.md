@@ -139,7 +139,7 @@ For the release threshold of 95% scheduled ingestion success, `app.cli sync-repo
 
 ### On the development Mac
 
-`sh backend/scripts/launchd.sh install` runs the worker and API as launchd agents that start at login and restart after a crash. macOS keeps launchd agents out of Desktop, Documents and Downloads, so this works only with the project somewhere else, such as `~/Projects`, or after granting Full Disk Access. With the project on the Desktop, as on 2026-12-02, they fail with exit code 78 and nothing in the logs.
+`sh backend/scripts/launchd.sh install` runs the worker and API as launchd agents that start at login and restart after a crash. macOS keeps launchd agents out of Desktop, Documents and Downloads, so this works only with the project somewhere else, such as `~/Projects`, or after granting Full Disk Access. With the project on the Desktop they fail with exit code 78 and nothing in the logs; on 2026-12-02 the project moved to `~/Projects/nba-intelligence` (the Desktop path is now a link to it), and both agents run and restart from there. The script resolves the real path and starts uvicorn with `python -m`, because the virtualenv's `uvicorn` script still names the Desktop path.
 
 ## NBA source access
 
