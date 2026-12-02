@@ -362,3 +362,20 @@ def test_tipoff_change_emits_one_schedule_update(engine, source):
         ).all()
     assert len(events) == 1
     assert events[0].payload["tipoff_at"].startswith("2099-11-01T02:30")
+
+
+def test_a_box_score_refused_after_tip_off_is_logged(engine, source, caplog, monkeypatch):
+    run_schedule(engine, source, schedule(GAMES, status=1))
+    source.live_board = live_board(GAMES, 2, "1st Qtr", 2, 0, "PT11M40.00S")
+    source.live_frames = scoreboard(GAMES, 2, "Q1 11:40", 2, 0)
+    with Session(engine) as s:
+        tipped = {g.id for g in s.scalars(select(Game).where(Game.tipoff_at <= LIVE_NOW))}
+    assert tipped, "the fixture has a game under way at LIVE_NOW"
+    monkeypatch.setattr(jobs.log, "disabled", False)
+    jobs.log.addHandler(caplog.handler)
+    try:
+        jobs.poll_live_scores(engine, source, ALL_DATES, LIVE_NOW)
+    finally:
+        jobs.log.removeHandler(caplog.handler)
+    refused = {r.game_id for r in caplog.records if r.msg == "live box score refused after tip-off"}
+    assert refused == tipped

@@ -237,17 +237,22 @@ def _apply_live_game(session: Session, game: Game, seen: LiveGame, now: datetime
 
 def poll_live_scores(engine: Engine, client: StatsSource, dates: list[date], now: datetime) -> int:
     with Session(engine) as session:
-        started = session.scalars(select(Game.id).where(
+        tipoffs = dict(session.execute(select(Game.id, Game.tipoff_at).where(
             Game.game_date.in_(dates), Game.status.in_(LIVE_POLLED),
             Game.tipoff_at <= now + LIVE_LEAD,
-        )).all()  # fmt: skip
+        )).tuples().all())  # fmt: skip
+    started = list(tipoffs)
     seen: dict[str, LiveGame] = {}
     for game_id in started:
         try:
             payload = client.fetch_live(BoxScore, game_id=game_id)
             seen.update(transform_live_boxscore(payload))
             live_boxscore.record(engine, game_id, payload, now)  # the game page's live box score
-        except NonRetryableSourceError:
+        except NonRetryableSourceError as error:
+            if tipoffs[game_id] <= now:
+                log.warning("live box score refused after tip-off", extra={
+                    "game_id": game_id, "detail": str(error)[:200],
+                })  # fmt: skip
             continue
         except StatsSourceError as error:
             log.warning("live box score unavailable", extra={
