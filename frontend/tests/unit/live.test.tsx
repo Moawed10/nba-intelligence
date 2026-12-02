@@ -22,12 +22,13 @@ describe("live clock", () => {
     expect(runningClock(latest, { period: "Q2", seconds: 400 }, 5_400).seconds).toBe(380);
   });
 
-  it("stops after a short coast and never goes below zero", () => {
+  it("goes back to the last stamp when no new one comes, and never goes below zero", () => {
     const previous = { period: "Q3", seconds: 50 };
-    expect(runningClock({ period: "Q3", seconds: 40 }, previous, 600_000).seconds).toBe(
-      40 - CLOCK_COAST_MS / 1000,
-    );
-    expect(runningClock({ period: "Q3", seconds: 3 }, { period: "Q3", seconds: 9 }, 15_000).seconds).toBe(0);
+    const latest = { period: "Q3", seconds: 40 };
+    expect(runningClock(latest, previous, CLOCK_COAST_MS).seconds).toBe(40 - CLOCK_COAST_MS / 1000);
+    expect(runningClock(latest, previous, CLOCK_COAST_MS + 1)).toEqual(latest);
+    expect(runningClock(latest, previous, 600_000)).toEqual(latest);
+    expect(runningClock({ period: "Q3", seconds: 3 }, { period: "Q3", seconds: 9 }, 10_000).seconds).toBe(0);
   });
 });
 
@@ -48,9 +49,7 @@ describe("LiveLabel", () => {
     act(() => vi.advanceTimersByTime(4_000));
     expect(screen.getByText("Live · Q2 6:21")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(
-      screen.getByText(`Live · ${formatLiveClock({ period: "Q2", seconds: 385 - CLOCK_COAST_MS / 1000 })}`),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Live · Q2 6:25")).toBeInTheDocument();
 
     rerender(<LiveLabel game={game("Q2 6:10")} />);
     expect(screen.getByText("Live · Q2 6:10")).toBeInTheDocument();
