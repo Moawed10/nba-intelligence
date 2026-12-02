@@ -25,7 +25,7 @@ export function TopNav() {
           <span className="sr-only">NBA Intelligence</span>
         </Link>
 
-        <div className="ml-auto flex items-center md:ml-0 lg:w-72 xl:w-96">
+        <div className="ml-auto flex items-center md:ml-0 lg:w-70 xl:w-96">
           <CommandSearch />
         </div>
 
