@@ -174,6 +174,15 @@ def ops_check_command() -> int:
     return 1 if any(c.status == "fail" for c in checks) else 0
 
 
+def sync_report_command(days: int) -> int:
+    from app.ops import sync_success
+
+    with Session(get_engine()) as session:
+        report = sync_success(session, datetime.now(UTC), days)
+    print(json.dumps(report, indent=2))
+    return 0 if report["meets_target"] else 1
+
+
 def source_check_command(client: NBAStatsClient | None = None) -> int:
     """Whether this host reaches both NBA sources: stats.nba.com for box scores and schedules,
     and the cdn.nba.com live feed for in-game scores. Either can be blocked on its own."""
@@ -257,7 +266,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "ops-check", help="Check sync, data, scoring and model health; exit 1 on failure"
     )
-    sub.add_parser("source-check", help="Check that this host can reach stats.nba.com")
+    sub.add_parser(
+        "source-check", help="Check that this host can reach stats.nba.com and the live feed"
+    )
+    report = sub.add_parser(
+        "sync-report", help="Share of ingestion runs that succeeded; exit 1 below 95%%"
+    )
+    report.add_argument("--days", type=int, default=7)
     backtest = sub.add_parser(
         "backtest", help="Store and score a release's held-out test-season predictions"
     )
@@ -276,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ops-check":
         configure_logging()
         return ops_check_command()
+    if args.command == "sync-report":
+        return sync_report_command(args.days)
     if args.command == "source-check":
         configure_logging()
         return source_check_command()

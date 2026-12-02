@@ -32,6 +32,7 @@ const SECTIONS = [
       "Forecasts assume the player plays, and they count other players listed as out on ESPN's injury report. A late scratch, a day-to-day player who sits or a minutes limit is not anticipated.",
       "Ranges hold the actual result about 4 times in 5 on average, not in every game. Trades, role changes and injuries can make recent history less useful.",
       "Statistics the league did not record yet stay blank rather than zero: steals and blocks before 1973-74, turnovers before 1977-78 and 3-pointers before 1979-80.",
+      "Forecasts are for following the game, not for betting. They are not betting advice, and nothing here is affiliated with a sportsbook.",
     ],
   },
 ];

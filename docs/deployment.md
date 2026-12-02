@@ -12,7 +12,7 @@ Nothing has been deployed yet. This guide is ready to follow, and each step says
 | `worker` | `backend/Dockerfile` | `python -m app.cli sync-worker` | The only writer of NBA data. Scores games and refreshes forecasts |
 | `web` | `frontend/Dockerfile` | `npm start` | The site, and the `/api/v1` proxy. The only published port |
 
-All are defined in [`docker-compose.yml`](../docker-compose.yml). Services restart unless stopped. CI builds the images and smoke-tests the stack on every pull request. No Docker was available on the development machine, so CI is the only place this has run.
+All are defined in [`docker-compose.yml`](../docker-compose.yml). Services restart unless stopped, and each keeps at most 5 log files of 10 MB. The worker exits if its main loop stalls for an hour or its live-score loop for 10 minutes, so a hung worker is restarted too; Docker only restarts a process that has exited. CI builds the images and smoke-tests the stack on every pull request. No Docker was available on the development machine, so CI is the only place this has run.
 
 Run a single API process. The rate limiter keeps its counts in memory, so N processes allow N times the configured rate. If you scale out, lower the limits to match or move the counts to a shared store.
 
@@ -83,7 +83,7 @@ Migrations run automatically through the `migrate` service on `docker compose up
 ## Deploying a new version
 
 1. Back up the database.
-2. `git pull`, then `docker compose build`. Note the previous commit for rollback.
+2. `git pull`, then `GIT_SHA=$(git rev-parse HEAD) docker compose build`. Note the previous commit for rollback. `/api/v1/health` then reports that commit, so a container left on old code shows it.
 3. `docker compose up -d --wait` runs migrations and replaces the containers.
 4. Repeat the smoke test.
 
@@ -130,13 +130,20 @@ Prints JSON and exits 1 if any check fails. Schedule it every five minutes and a
 | `stale_data` | A dataset is outside its freshness policy (`docs/data-synchronization.md`) |
 | `scoring` | A game finalized more than an hour ago still has unscored forecasts |
 | `event_backlog` | A sync event has waited more than 15 minutes |
+| `live_scores` | A game under way has had no live update in 5 minutes, or a game is still unstarted 45 minutes after its listed tip-off |
 | `model` | No active release, or its artifacts fail verification |
 
 Also watch `/api/v1/readiness` (503 when the database is down; reports the model state) and the JSON logs. Each log line has a `request_id`, which is also returned in the `X-Request-ID` header and in error bodies. Public errors never contain paths, queries or stack traces.
 
+For the release threshold of 95% scheduled ingestion success, `app.cli sync-report [--days 7]` prints the share of finished runs that succeeded, overall and per job, and exits 1 below 95%.
+
+### On the development Mac
+
+`sh backend/scripts/launchd.sh install` runs the worker and API as launchd agents that start at login and restart after a crash. macOS keeps launchd agents out of Desktop, Documents and Downloads, so this works only with the project somewhere else, such as `~/Projects`, or after granting Full Disk Access. With the project on the Desktop, as on 2026-12-02, they fail with exit code 78 and nothing in the logs.
+
 ## NBA source access
 
-stats.nba.com is known to refuse or stall requests from many cloud networks. **It has only been reached from the development Mac** (`app.cli source-check`, 2026-11-02). Do not assume it works from any host until `source-check` passes there, and passes again across several days.
+stats.nba.com is known to refuse or stall requests from many cloud networks. **It has only been reached from the development Mac** (`app.cli source-check`, 2026-11-02; since 2026-12-02 the check also covers the `cdn.nba.com` live feed and fails if either source is unreachable). Do not assume it works from any host until `source-check` passes there, and passes again across several days.
 
 If the host is blocked, use this supported arrangement, which needs no code changes: run the `worker` on a machine that can reach the source, pointed at the hosted database.
 

@@ -24,6 +24,7 @@ from app.ops import (
     overdue_sync,
     run_checks,
     scoring,
+    sync_success,
 )
 from app.services.prediction_lifecycle import score_pending
 from tests.api.conftest import NOW
@@ -178,3 +179,23 @@ def test_a_game_under_way_without_fresh_live_updates_fails(league):  # noqa: F81
         assert live_scores(s, soon_after + timedelta(minutes=2)).status == "ok"
         stale = live_scores(s, soon_after + timedelta(minutes=6))
         assert stale.status == "fail" and game_id in stale.detail
+
+
+def test_the_sync_report_counts_finished_runs_in_the_window(league):  # noqa: F811
+    window_start = NOW - timedelta(days=7)
+    with Session(league) as s, s.begin():
+        for status, started in [
+            (RunStatus.succeeded, NOW - timedelta(hours=1)),
+            (RunStatus.succeeded, NOW - timedelta(days=2)),
+            (RunStatus.failed, NOW - timedelta(days=3)),
+            (RunStatus.running, NOW - timedelta(minutes=1)),
+            (RunStatus.failed, window_start - timedelta(hours=1)),
+        ]:
+            s.add(IngestionRun(job="schedule", params={}, status=status, started_at=started))
+    with Session(league) as s:
+        report = sync_success(s, NOW)
+    assert (report["runs"], report["succeeded"]) == (3, 2)
+    assert report["success_rate"] == round(2 / 3, 4) and not report["meets_target"]
+    assert report["jobs"]["schedule"]["runs"] == 3
+    with Session(league) as s:
+        assert sync_success(s, NOW - timedelta(days=30))["success_rate"] is None

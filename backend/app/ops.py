@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
@@ -29,6 +30,7 @@ FAILURE_WINDOW = timedelta(hours=24)
 SCORING_GRACE = timedelta(hours=1)
 EVENT_GRACE = timedelta(minutes=15)
 LIVE_STALE_AFTER = timedelta(minutes=5)
+SYNC_SUCCESS_TARGET = 0.95
 LATE_TIPOFF = timedelta(minutes=45)
 
 
@@ -161,6 +163,39 @@ def model(session: Session, artifacts_dir: Path) -> Check:
     if release is None:
         return Check("model", "fail", "no active release")
     return Check("model", "ok", f"{release.version} verified")
+
+
+def sync_success(session: Session, now: datetime, days: int = 7) -> dict[str, Any]:
+    """Share of scheduled ingestion runs that succeeded in the last `days`, overall and per job:
+    the release plan's bar is 95% over a week. Runs still going are left out."""
+    rows = session.execute(
+        select(IngestionRun.job, IngestionRun.status, func.count())
+        .where(
+            IngestionRun.started_at.between(now - timedelta(days=days), now),
+            IngestionRun.status != RunStatus.running,
+        )
+        .group_by(IngestionRun.job, IngestionRun.status)
+    ).all()
+    jobs: dict[str, dict[str, int]] = {}
+    for job, status, count in rows:
+        tally = jobs.setdefault(job, {"runs": 0, "succeeded": 0})
+        tally["runs"] += count
+        tally["succeeded"] += count if status == RunStatus.succeeded else 0
+    runs = sum(t["runs"] for t in jobs.values())
+    succeeded = sum(t["succeeded"] for t in jobs.values())
+    rate = succeeded / runs if runs else None
+    return {
+        "days": days,
+        "runs": runs,
+        "succeeded": succeeded,
+        "success_rate": round(rate, 4) if rate is not None else None,
+        "target": SYNC_SUCCESS_TARGET,
+        "meets_target": rate is not None and rate >= SYNC_SUCCESS_TARGET,
+        "jobs": {
+            job: {**t, "success_rate": round(t["succeeded"] / t["runs"], 4)}
+            for job, t in sorted(jobs.items())
+        },
+    }
 
 
 def run_checks(session: Session, now: datetime, artifacts_dir: Path) -> list[Check]:
