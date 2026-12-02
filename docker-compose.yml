@@ -1,7 +1,10 @@
 name: nba-intelligence
 
 x-backend: &backend
-  build: ./backend
+  build:
+    context: ./backend
+    args:
+      GIT_SHA: ${GIT_SHA:-}
   environment: &backend-env
     NBA_DATABASE_URL: postgresql+psycopg://nba:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/nba_intelligence
     NBA_LOG_JSON: "true"

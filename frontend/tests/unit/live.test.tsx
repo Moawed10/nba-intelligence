@@ -6,6 +6,8 @@ import type { GameSummary } from "@/lib/api/types";
 import {
   CLOCK_COAST_MS,
   formatLiveClock,
+  isDelayed,
+  LIVE_DELAYED_MS,
   liveLabel,
   parseLiveClock,
   runningClock,
@@ -101,5 +103,29 @@ describe("why the clock stopped", () => {
     expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(5_000));
     expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
+  });
+});
+
+describe("a live feed that stops answering", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const checked = (iso: string | null) =>
+    ({ status: "in_progress", live_status: "Q2 6:25", live_checked_at: iso }) as GameSummary;
+
+  it("counts as delayed two minutes after the feed last answered", () => {
+    const at = Date.parse("2099-11-10T02:00:00Z");
+    expect(isDelayed(checked("2099-11-10T02:00:00Z"), at + LIVE_DELAYED_MS)).toBe(false);
+    expect(isDelayed(checked("2099-11-10T02:00:00Z"), at + LIVE_DELAYED_MS + 1)).toBe(true);
+    expect(isDelayed(checked(null), at + 3_600_000)).toBe(false);
+    expect(liveLabel(checked(null), true)).toBe("Live · Q2 6:25 · updates delayed");
+  });
+
+  it("says so, and stops the clock, while the feed is quiet", () => {
+    vi.setSystemTime(Date.parse("2099-11-10T02:01:00Z"));
+    render(<LiveLabel game={checked("2099-11-10T02:00:00Z")} />);
+    expect(screen.getByText("Live · Q2 6:25")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(62_000));
+    expect(screen.getByText("Live · Q2 6:25 · updates delayed")).toBeInTheDocument();
   });
 });

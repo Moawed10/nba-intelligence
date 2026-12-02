@@ -1021,6 +1021,11 @@ export interface components {
             home: components["schemas"]["GameTeam"];
             /** Id */
             id: string;
+            /**
+             * Live Checked At
+             * @description When the live feed last answered for this game, while it is live. Halftime and timeouts change nothing but still count; an old time means the feed has failed.
+             */
+            live_checked_at?: string | null;
             /** Live Status */
             live_status: string | null;
             live_stoppage?: components["schemas"]["LiveStoppage"] | null;
@@ -1147,6 +1152,11 @@ export interface components {
             home: components["schemas"]["GameTeam"];
             /** Id */
             id: string;
+            /**
+             * Live Checked At
+             * @description When the live feed last answered for this game, while it is live. Halftime and timeouts change nothing but still count; an old time means the feed has failed.
+             */
+            live_checked_at?: string | null;
             /** Live Status */
             live_status: string | null;
             live_stoppage?: components["schemas"]["LiveStoppage"] | null;
@@ -1165,6 +1175,8 @@ export interface components {
         };
         /** Health */
         Health: {
+            /** Commit */
+            commit?: string | null;
             /**
              * Status
              * @constant

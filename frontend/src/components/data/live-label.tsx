@@ -3,7 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { GameSummary } from "@/lib/api/types";
-import { formatLiveClock, liveLabel, parseLiveClock, runningClock, type LiveClock } from "@/lib/live";
+import {
+  formatLiveClock,
+  isDelayed,
+  liveLabel,
+  parseLiveClock,
+  runningClock,
+  type LiveClock,
+} from "@/lib/live";
 
 type Stamp = { clock: LiveClock; at: number };
 
@@ -11,7 +18,13 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   const stamps = useRef<{ latest: Stamp | null; previous: Stamp | null }>({ latest: null, previous: null });
   const [shown, setShown] = useState<{ from: string; text: string } | null>(null);
   const status = game.live_status;
-  const stopped = game.live_stoppage != null;
+  const [delayed, setDelayed] = useState(false);
+  const stopped = game.live_stoppage != null || delayed;
+
+  useEffect(() => {
+    const timer = setInterval(() => setDelayed(isDelayed(game, Date.now())), 1_000);
+    return () => clearInterval(timer);
+  }, [game]);
 
   useEffect(() => {
     const clock = parseLiveClock(status);
@@ -35,5 +48,5 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   }, [status, stopped]);
 
   const running = !stopped && shown?.from === status;
-  return <>{liveLabel({ ...game, live_status: running ? shown.text : status })}</>;
+  return <>{liveLabel({ ...game, live_status: running ? shown.text : status }, delayed)}</>;
 }

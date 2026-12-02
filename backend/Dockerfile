@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
     && pip check
 RUN useradd --create-home --uid 10001 app && mkdir -p /data && chown app /data
 ENV NBA_ARTIFACTS_DIR=/data/artifacts NBA_PHOTOS_DIR=/data/photos NBA_STATS_CACHE_DIR=/data/cache
+ARG GIT_SHA=
+ENV NBA_GIT_SHA=$GIT_SHA
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "--factory", "app.main:build", "--host", "0.0.0.0", "--port", "8000"]

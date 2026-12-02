@@ -13,6 +13,7 @@ from app.models import (
     GamePredictionEvaluation,
     GameStatus,
     IngestionRun,
+    LiveBoxScore,
     PlayerGameStats,
     Prediction,
     PredictionEvaluation,
@@ -27,6 +28,8 @@ OVERDUE_AFTER = timedelta(minutes=15)
 FAILURE_WINDOW = timedelta(hours=24)
 SCORING_GRACE = timedelta(hours=1)
 EVENT_GRACE = timedelta(minutes=15)
+LIVE_STALE_AFTER = timedelta(minutes=5)
+LATE_TIPOFF = timedelta(minutes=45)
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,30 @@ def event_backlog(session: Session, now: datetime) -> Check:
     return _check("event_backlog", problems, "no sync events are waiting")
 
 
+def live_scores(session: Session, now: datetime) -> Check:
+    """Every live poll rewrites each game's live box score, timeouts and halftime included, so a
+    game under way with no fresh snapshot means the live feed is failing. Games often tip off
+    10 minutes or more after the listed time, so one still waiting counts only well past it."""
+    under_way = Game.status == GameStatus.in_progress
+    overdue = Game.status.in_((GameStatus.scheduled, GameStatus.delayed)) & (
+        Game.tipoff_at < now - LATE_TIPOFF
+    )
+    rows = session.execute(
+        select(Game.id, Game.status, LiveBoxScore.observed_at)
+        .outerjoin(LiveBoxScore, LiveBoxScore.game_id == Game.id)
+        .where(under_way | overdue, Game.tipoff_at > now - timedelta(hours=6))
+    ).all()
+    problems = []
+    for game_id, status, seen in rows:
+        if status != GameStatus.in_progress:
+            late = LATE_TIPOFF.seconds // 60
+            problems.append(f"{game_id} has not started {late} min after its listed tip-off")
+        elif seen is None or seen < now - LIVE_STALE_AFTER:
+            since = f"since {seen:%H:%M} UTC" if seen else "yet"
+            problems.append(f"no live update for {game_id} {since}")
+    return _check("live_scores", problems, "every game under way updated in the last 5 minutes")
+
+
 def model(session: Session, artifacts_dir: Path) -> Check:
     try:
         release = active_release(session, artifacts_dir)
@@ -143,5 +170,6 @@ def run_checks(session: Session, now: datetime, artifacts_dir: Path) -> list[Che
         stale_data(session, now),
         scoring(session, now),
         event_backlog(session, now),
+        live_scores(session, now),
         model(session, artifacts_dir),
     ]

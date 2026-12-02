@@ -1,13 +1,30 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.ingestion import jobs
 from app.ml import inference
-from app.models import IngestionRun, ReleaseStatus, RunStatus, SyncEventType, SyncSchedule
-from app.ops import event_backlog, failed_ingestion, model, overdue_sync, run_checks, scoring
+from app.models import (
+    Game,
+    GameStatus,
+    IngestionRun,
+    LiveBoxScore,
+    ReleaseStatus,
+    RunStatus,
+    SyncEventType,
+    SyncSchedule,
+)
+from app.ops import (
+    event_backlog,
+    failed_ingestion,
+    live_scores,
+    model,
+    overdue_sync,
+    run_checks,
+    scoring,
+)
 from app.services.prediction_lifecycle import score_pending
 from tests.api.conftest import NOW
 from tests.api.test_predictions import (  # noqa: F401
@@ -134,4 +151,30 @@ def test_all_checks_run_together(league, tmp_path):  # noqa: F811
     with Session(league) as s:
         names = [c.name for c in run_checks(s, NOW, tmp_path)]
     assert names == ["overdue_sync", "failed_ingestion", "stale_data", "scoring",
-                     "event_backlog", "model"]  # fmt: skip
+                     "event_backlog", "live_scores", "model"]  # fmt: skip
+
+
+def test_a_game_under_way_without_fresh_live_updates_fails(league):  # noqa: F811
+    with Session(league) as s, s.begin():
+        game = s.scalars(select(Game).where(Game.status == GameStatus.scheduled)).first()
+        game_id, tipoff = game.id, game.tipoff_at
+    soon_after = tipoff + timedelta(minutes=20)
+    with Session(league) as s:
+        assert live_scores(s, soon_after).status == "ok", "a late tip-off is normal"
+        late = live_scores(s, tipoff + timedelta(minutes=50))
+        assert late.status == "fail" and "has not started" in late.detail
+
+    with Session(league) as s, s.begin():
+        s.get(Game, game_id).status = GameStatus.in_progress
+    with Session(league) as s:
+        assert "since tip-off" not in live_scores(s, soon_after).detail
+        assert "yet" in live_scores(s, soon_after).detail
+
+    with Session(league) as s, s.begin():
+        snapshot = {"period": 1, "clock": "5:00", "data": {"teams": []}, "source_endpoint": "test",
+                    "observed_at": soon_after, "updated_at": soon_after}  # fmt: skip
+        s.add(LiveBoxScore(game_id=game_id, **snapshot))
+    with Session(league) as s:
+        assert live_scores(s, soon_after + timedelta(minutes=2)).status == "ok"
+        stale = live_scores(s, soon_after + timedelta(minutes=6))
+        assert stale.status == "fail" and game_id in stale.detail

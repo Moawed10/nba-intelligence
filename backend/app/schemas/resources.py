@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models import GameStatus, SeasonType
 from app.schemas.common import BoxStats, Meta, Shooting, StatSummary, TeamRef
@@ -179,6 +179,11 @@ class GameSummary(BaseModel):
     status: GameStatus
     live_status: str | None
     live_stoppage: LiveStoppage | None = None
+    live_checked_at: datetime | None = Field(
+        default=None,
+        description="When the live feed last answered for this game, while it is live. Halftime "
+        "and timeouts change nothing but still count; an old time means the feed has failed.",
+    )
     season: str
     season_type: SeasonType
     home: GameTeam
@@ -228,6 +233,7 @@ class BoxScore(BaseModel):
 
 class Health(BaseModel):
     status: Literal["ok"]
+    commit: str | None = None
 
 
 class Readiness(BaseModel):

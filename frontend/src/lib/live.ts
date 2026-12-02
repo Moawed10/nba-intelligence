@@ -33,11 +33,20 @@ export function stoppageText(game: GameSummary): string | null {
   }
 }
 
-export function liveLabel(game: GameSummary): string {
+export const LIVE_DELAYED_MS = 120_000;
+
+/** The live feed answers every few seconds, timeouts and halftime included, so a game it hasn't
+ * answered for in two minutes shows its last score as delayed rather than as current. */
+export function isDelayed(game: GameSummary, now: number): boolean {
+  if (game.status !== "in_progress" || !game.live_checked_at) return false;
+  return now - Date.parse(game.live_checked_at) > LIVE_DELAYED_MS;
+}
+
+export function liveLabel(game: GameSummary, delayed = false): string {
   if (!isLive(game)) return "Waiting for the final score";
-  if (!game.live_status) return "Live";
-  const why = stoppageText(game);
-  return why ? `Live · ${game.live_status} · ${why}` : `Live · ${game.live_status}`;
+  const why = delayed ? "updates delayed" : stoppageText(game);
+  const parts = ["Live", game.live_status, why].filter(Boolean);
+  return parts.join(" · ");
 }
 
 const CLOCK = /^(.*\S)\s+(\d{1,2}):(\d{2})$/;

@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 from sqlalchemy.orm import Session
 
 from app.ingestion import jobs
-from app.models import Game, GameStatus
+from app.models import Game, GameStatus, LiveBoxScore
 from tests.api.conftest import NOW, SCHEDULED
 from tests.fixtures import FakeSource, scoreboard
 
@@ -50,3 +50,18 @@ def test_a_stopped_clock_says_why_only_while_the_game_is_live(client, loaded, li
     with Session(loaded) as s, s.begin():
         s.get(Game, live_game.id).status = GameStatus.final
     assert client.get(f"/api/v1/games/{live_game.id}").json()["live_stoppage"] is None
+
+
+def test_a_live_game_says_when_the_live_feed_last_answered(client, loaded, live_game):
+    assert client.get(f"/api/v1/games/{live_game.id}").json()["live_checked_at"] is None
+    snapshot = {"period": 2, "clock": "5:12", "data": {"teams": []}, "source_endpoint": "test"}
+    with Session(loaded) as s, s.begin():
+        s.add(LiveBoxScore(game_id=live_game.id, observed_at=NOW, updated_at=NOW, **snapshot))
+    body = client.get(f"/api/v1/games/{live_game.id}").json()
+    assert datetime.fromisoformat(body["live_checked_at"]) == NOW
+    overview = client.get("/api/v1/overview").json()
+    assert overview["live"][0]["live_checked_at"] == body["live_checked_at"]
+
+    with Session(loaded) as s, s.begin():
+        s.get(Game, live_game.id).status = GameStatus.final
+    assert client.get(f"/api/v1/games/{live_game.id}").json()["live_checked_at"] is None
