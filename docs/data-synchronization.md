@@ -45,7 +45,7 @@ Implemented jobs (`app/sync/worker.py` `JOBS`):
 | `game_logs` | 6 h | 10 min | A game is live, or a game from the last 36 h is final but its box score isn't confirmed stable | `LeagueGameLog` (team + player) for the current season's types |
 | `metadata` | 24 h | — | Always | `LeagueStandingsV3`, `CommonAllPlayers`, `PlayerIndex` |
 | `corrections` | 7 days | — | Always | Re-fetches the current season's game logs and logs any changed values |
-| `careers` | 24 h | — | Waits while games are live | `PlayerCareerStats`, one request per active player |
+| `careers` | 24 h | — | Waits while games are live | `PlayerCareerStats`, one request per active player with no stored career or a game stored since it was last written (`players_needing_careers`) |
 | `matchups` | 3 h | — | Waits while games are live | `BoxScoreMatchupsV3`, one request per finished game with no rows yet ([who guarded whom](#who-guarded-whom)) |
 | `attendance` | 6 h | — | Always | `BoxScoreSummaryV3`, one request per finished game with no attendance yet |
 | `injuries` | 30 min | — | Always | ESPN injury report |
@@ -66,7 +66,11 @@ The worker sleeps when nothing is due. There is no off-season switch: every enab
 
 Both scoreboards fell behind play on 2026-11-16: `ScoreboardV3` and the `cdn.nba.com` scoreboard each held a game's score and clock for up to 8 minutes, and still listed games as not started after tip-off. Each game's own `cdn.nba.com` box score followed play within 15 to 20 seconds. So every 5 seconds the poll requests the box score of each game that has tipped off or is due within 15 minutes. Before tip-off the box score doesn't exist yet (HTTP 403); such games, and any whose request fails, are read from the `cdn.nba.com` scoreboard, or from `ScoreboardV3` for a day that scoreboard no longer covers. That is one request per game per poll.
 
-The stored status reads like `Q2 6:25`, with the feed's last-minute form (`Q2 :24.2`) rewritten as `Q2 0:24`. The feed stamps the clock at each play, so between stamps the page counts it down itself, but only after it has seen the clock move and for at most 20 seconds; timeouts and free throws freeze it instead, and each new stamp resets it.
+The `cdn.nba.com` requests use their own session that keeps no cookies. stats.nba.com sets bot-check cookies (`ak_bmsc`, `bm_sv`) for all of `.nba.com`; on 2026-12-01, two days into a worker run, the shared session's cookies got every `cdn.nba.com` request refused with HTTP 403, so no game updated while a fresh request went through. A box score refused after a game's tip-off is logged as `live box score refused after tip-off`, since before tip-off that reply is expected and goes unlogged.
+
+The stored status reads like `Q2 6:25`, with the feed's last-minute form (`Q2 :24.2`) rewritten as `Q2 0:24`. The feed stamps the clock at each play, so between stamps the page counts it down itself, but only after it has seen the clock move, and each new stamp resets it. During play a stamp comes every 5 to 12 seconds, so after 12 seconds without one the page shows the last stamp again and holds it: a timeout or free throws stop the clock there rather than on a time the game never reached. (Until 2026-12-01 it counted on for 20 seconds and then froze, so every stoppage left the ticker up to 20 seconds ahead.)
+
+When a game's clock reads the same as at the previous poll, the poll also fetches that game's `cdn.nba.com` play-by-play, so a game in play costs no extra request. If the latest action happened at that same moment and is a timeout, a foul, a free throw with more to shoot, or a replay review, it is stored as `provider_status.stoppage` with the team, and the API returns it as `live_stoppage` while the game is live. Pages show it next to the clock ("Cavaliers timeout", "Foul on the 76ers") and hold the clock still instead of counting it down. Anything else (a rebound, a substitution) explains nothing, so no reason is shown.
 
 The same box score reply is stored in `live_box_scores`, one snapshot per game replaced on every poll, for the game page's live box score. It never touches `player_game_stats`, which holds only the official box score once a game is final.
 
@@ -201,9 +205,9 @@ The backfill was stopped on 2026-11-10 with 2021-22 onward stored (7,070 games, 
 
 **Search:** the team's nickname and full name as phrases, past 7 days, English, Bluesky's "top" order. Nicknames that are everyday words or shared with other leagues (Heat, Magic, Kings and others) search the full name only.
 
-**A post is kept only if it:** names the team as whole words; has at least 3 likes and 25 characters; isn't a reply or a quote, which make no sense without their context; isn't mostly numbers or an automated score line; and contains no profanity, betting or political terms from a short word list.
+**A post is kept only if it:** names the team as whole words, and if it uses only a nickname that is also an everyday thing (Cavaliers, Clippers, Mavericks, Nuggets, Pelicans, Raptors) the post is also about basketball: a game word, a record like 7-11, or another team; has at least 3 likes and 25 characters; isn't a reply or a quote, which make no sense without their context; isn't mostly numbers or an automated score line; and contains no profanity, betting or political terms from a short word list.
 
-**Respecting authors:** a post is dropped if its author has any label, including `!no-unauthenticated` (the author's request not to be shown to logged-out viewers), or if the post has a moderation label. Each sync replaces the stored set, so a deleted post leaves within about an hour. Every post on the page shows its author and links to the original.
+**Respecting authors:** a post is dropped if its author has any label, including `!no-unauthenticated` (the author's request not to be shown to logged-out viewers), or if the post has a moderation label. Each sync replaces the stored set, so a deleted post leaves within about an hour. Searches retry dropped connections three times with backoff and give up after 15 seconds of silence; a team whose search still fails keeps its previous posts while the other teams refresh, and the run fails only when every team's search does. Every post on the page shows its author and links to the original.
 
 **Ranking:** `(likes + 2 x reposts + replies)`, halving every 3 days; one post per author; 8 stored per team, 5 shown.
 

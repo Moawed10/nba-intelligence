@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
+from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -80,6 +81,14 @@ def backoff_delay(attempt: int, base: float, cap: float, rng: random.Random) -> 
     return rng.uniform(0, min(cap, base * 2 ** (attempt - 1)))
 
 
+def cookieless_session() -> requests.Session:
+    """stats.nba.com sets bot-check cookies for all of .nba.com. Once one goes stale the
+    cdn.nba.com live feed refuses every request carrying it, and that feed needs no cookies."""
+    session = requests.Session()
+    session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+    return session
+
+
 @dataclass
 class NBAStatsClient:
     interval: float = field(default_factory=lambda: get_settings().stats_request_interval_seconds)
@@ -89,6 +98,7 @@ class NBAStatsClient:
     backoff_cap: float = field(default_factory=lambda: get_settings().stats_backoff_cap_seconds)
     cache_dir: Path = field(default_factory=lambda: get_settings().stats_cache_dir)
     session: requests.Session = field(default_factory=requests.Session)
+    live_session: requests.Session = field(default_factory=lambda: cookieless_session())
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     rng: random.Random = field(default_factory=random.Random)
@@ -124,18 +134,22 @@ class NBAStatsClient:
 
     def fetch_live(self, endpoint_cls: type, **params: Any) -> dict[str, Any]:
         url = NBALiveHTTP.base_url.format(endpoint=endpoint_cls.endpoint_url.format(**params))
-        body, _ = self._request_with_retries(url, {}, NBALiveHTTP.headers)
+        body, _ = self._request_with_retries(url, {}, NBALiveHTTP.headers, self.live_session)
         payload = json.loads(body)
         if not isinstance(payload, dict):
             raise UnexpectedResponseError(f"{endpoint_cls.endpoint_url}: reply was not an object")
         return payload
 
     def _request_with_retries(
-        self, url: str, query: dict[str, Any], headers: dict[str, str] = NBAStatsHTTP.headers
+        self,
+        url: str,
+        query: dict[str, Any],
+        headers: dict[str, str] = NBAStatsHTTP.headers,
+        session: requests.Session | None = None,
     ) -> tuple[str, int]:
         for attempt in range(1, self.max_attempts + 1):
             try:
-                return self._request_once(url, query, headers), attempt
+                return self._request_once(url, query, headers, session or self.session), attempt
             except RetryableSourceError as exc:
                 if attempt == self.max_attempts:
                     raise
@@ -150,11 +164,13 @@ class NBAStatsClient:
                 self.sleep(delay)
         raise AssertionError("unreachable")
 
-    def _request_once(self, url: str, query: dict[str, Any], headers: dict[str, str]) -> str:
+    def _request_once(
+        self, url: str, query: dict[str, Any], headers: dict[str, str], session: requests.Session
+    ) -> str:
         self._throttle()
         started = self.clock()
         try:
-            response = self.session.get(
+            response = session.get(
                 url, params=query, headers=headers, timeout=self.timeout,
                 stream=True,
             )  # fmt: skip

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import { InfoHint } from "@/components/data/info-hint";
 import { PageHeader } from "@/components/data/page-header";
+import { CONTACT_EMAIL, mailto } from "@/lib/contact";
 
 export const metadata: Metadata = { title: "About" };
 
@@ -83,6 +84,48 @@ export default function AboutPage() {
           </a>
         )}
       </section>
+      <section id="privacy" aria-labelledby="privacy-title" className="mt-4 rounded-xl bg-card p-5">
+        <h2 id="privacy-title" className="text-title2 font-semibold">
+          Privacy
+        </h2>
+        <div className="mt-2 max-w-3xl space-y-3 text-subhead leading-relaxed text-muted-foreground">
+          <p>
+            There are no accounts, no cookies, no ads and no analytics. Nothing you do here is tracked or
+            sold.
+          </p>
+          <p>
+            Your light or dark theme choice is saved in your own browser and never sent to us. Player photos
+            and team logos are served by this site, so your browser does not contact the NBA.
+          </p>
+          <p>
+            Like any website, the server records each request, including your IP address, in its logs. Your
+            address is also kept in the server&apos;s memory, only to stop one visitor from requesting too
+            many forecasts at once. It is never saved to the database and is cleared when the server restarts.
+          </p>
+          <p>
+            Fan posts come from public Bluesky posts. Opening one takes you to Bluesky, which has its own
+            privacy policy.
+          </p>
+        </div>
+      </section>
+      {CONTACT_EMAIL && (
+        <section id="contact" aria-labelledby="contact-title" className="mt-4 rounded-xl bg-card p-5">
+          <h2 id="contact-title" className="text-title2 font-semibold">
+            Contact
+          </h2>
+          <p className="mt-2 max-w-3xl text-subhead leading-relaxed text-muted-foreground">
+            Questions about your data, a fan post that shouldn&apos;t be here, or a number that looks wrong:
+            email{" "}
+            <a
+              href={mailto(CONTACT_EMAIL, "NBA Intelligence")}
+              className="font-medium break-all text-primary hover:underline"
+            >
+              {CONTACT_EMAIL}
+            </a>
+            . Reported posts are reviewed and removed if they break the rules.
+          </p>
+        </section>
+      )}
     </>
   );
 }

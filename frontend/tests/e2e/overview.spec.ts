@@ -25,7 +25,9 @@ test.describe("overview", () => {
     await expect(schedule.getByText("No games on Nov 8, 2099")).toBeVisible();
   });
 
-  test("the game strip comes before the player of the week, whose Game Score is labelled", async ({ page }) => {
+  test("the game strip comes before the player of the week, whose Game Score is labelled", async ({
+    page,
+  }) => {
     await page.goto("/");
     const games = await page.getByRole("region", { name: "Recent and upcoming games" }).boundingBox();
     const hero = page.getByRole("region", { name: /./ }).filter({ hasText: "Performance of the week" });

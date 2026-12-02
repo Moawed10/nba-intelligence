@@ -6,6 +6,7 @@ import pytest
 from app.ingestion.transforms import (
     _jersey,
     current_season_start_year,
+    live_clock_at,
     parse_height,
     parse_matchup,
     season_from_game_id,
@@ -16,6 +17,7 @@ from app.ingestion.transforms import (
     transform_matchups,
     transform_player_logs,
     transform_schedule,
+    transform_stoppage,
     transform_team_logs,
     validate_box,
 )
@@ -240,3 +242,37 @@ def test_the_last_minute_shows_whole_seconds_like_the_rest_of_the_quarter():
     game = FixtureGame(1, "2099-11-10", home=1, away=2)
     live = transform_live_boxscore(live_box(game, 2, "Q2 :24.2", 50, 48, "PT00M24.20S"))
     assert live[game.id].status_text == "Q2 0:24"
+
+
+def _plays(*actions):
+    return {"game": {"actions": [
+        {"orderNumber": n, "period": 2, "clock": clock, "actionType": kind, "subType": sub,
+         "teamId": team}
+        for n, (clock, kind, sub, team) in enumerate(actions, 1)
+    ]}}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("last", "expected"),
+    [
+        (("PT07M01.00S", "timeout", "full", 7), {"reason": "timeout", "team_id": 7}),
+        (("PT07M01.00S", "timeout", "mandatory", 0), {"reason": "timeout", "team_id": None}),
+        (("PT07M01.00S", "foul", "personal", 2), {"reason": "foul", "team_id": 2}),
+        (("PT07M01.00S", "freethrow", "1 of 2", 1), {"reason": "free_throws", "team_id": 1}),
+        (("PT07M01.00S", "freethrow", "2 of 2", 1), None),
+        (("PT07M01.00S", "instantreplay", "challenge", 2), {"reason": "review", "team_id": 2}),
+        (("PT07M01.00S", "rebound", "defensive", 1), None),
+        (("PT07M14.00S", "timeout", "full", 1), None),
+    ],
+)
+def test_a_held_clock_is_explained_only_by_a_stoppage_at_that_moment(last, expected):
+    plays = _plays(("PT07M20.00S", "2pt", "Layup", 2), last)
+    assert transform_stoppage(plays, (2, 421)) == expected
+
+
+def test_the_stoppage_is_read_from_the_latest_action_and_the_box_clock():
+    plays = _plays(("PT07M01.00S", "timeout", "full", 1), ("PT07M01.00S", "substitution", "in", 1))
+    assert transform_stoppage(plays, (2, 421)) is None
+    assert transform_stoppage({}, (2, 421)) is None
+    assert live_clock_at({"game": {"period": 2, "gameClock": "PT07M01.40S"}}) == (2, 421)
+    assert live_clock_at({"game": {"period": 2, "gameClock": ""}}) is None

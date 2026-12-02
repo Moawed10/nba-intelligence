@@ -1023,6 +1023,7 @@ export interface components {
             id: string;
             /** Live Status */
             live_status: string | null;
+            live_stoppage?: components["schemas"]["LiveStoppage"] | null;
             meta: components["schemas"]["Meta"];
             /** Season */
             season: string;
@@ -1148,6 +1149,7 @@ export interface components {
             id: string;
             /** Live Status */
             live_status: string | null;
+            live_stoppage?: components["schemas"]["LiveStoppage"] | null;
             /** Season */
             season: string;
             season_type: components["schemas"]["SeasonType"];
@@ -1397,6 +1399,20 @@ export interface components {
             n: number;
             /** Stat */
             stat: string;
+        };
+        /**
+         * LiveStoppage
+         * @description Why a live game's clock is stopped, when the play-by-play says: a timeout, a foul, free
+         *     throws still to shoot or a replay review. The team called it, fouled or shoots.
+         */
+        LiveStoppage: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "timeout" | "foul" | "free_throws" | "review";
+            /** Team Id */
+            team_id: number | null;
         };
         /**
          * MatchupDefender

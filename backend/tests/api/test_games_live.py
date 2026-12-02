@@ -1,8 +1,10 @@
 from datetime import date
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.ingestion import jobs
+from app.models import Game, GameStatus
 from tests.api.conftest import NOW, SCHEDULED
 from tests.fixtures import FakeSource, scoreboard
 
@@ -33,3 +35,18 @@ def test_other_games_have_no_live_status(client):
     body = client.get("/api/v1/overview").json()
     assert body["live"] == []
     assert {g["live_status"] for g in [*body["upcoming"], *body["recent"]]} == {None}
+
+
+def test_a_stopped_clock_says_why_only_while_the_game_is_live(client, loaded, live_game):
+    with Session(loaded) as s, s.begin():
+        game = s.get(Game, live_game.id)
+        stoppage = {"reason": "foul", "team_id": live_game.home}
+        game.provider_status = {**game.provider_status, "stoppage": stoppage}
+    body = client.get(f"/api/v1/games/{live_game.id}").json()
+    assert body["live_stoppage"] == {"reason": "foul", "team_id": live_game.home}
+    overview = client.get("/api/v1/overview").json()
+    assert overview["live"][0]["live_stoppage"]["reason"] == "foul"
+
+    with Session(loaded) as s, s.begin():
+        s.get(Game, live_game.id).status = GameStatus.final
+    assert client.get(f"/api/v1/games/{live_game.id}").json()["live_stoppage"] is None

@@ -1,11 +1,13 @@
 import json
 import random
 from dataclasses import dataclass, field
+from email.message import Message
 
 import pytest
 import requests
 from nba_api.live.nba.endpoints.scoreboard import ScoreBoard
 from nba_api.stats.endpoints import BoxScoreMatchupsV3, LeagueGameLog
+from requests.cookies import MockRequest, MockResponse
 
 from app.ingestion.client import (
     NBAStatsClient,
@@ -13,6 +15,7 @@ from app.ingestion.client import (
     RetryableSourceError,
     UnexpectedResponseError,
     backoff_delay,
+    cookieless_session,
     parse_retry_after,
 )
 
@@ -74,6 +77,7 @@ def make_client(responses, tmp_path, **kwargs):
         backoff_cap=60.0,
         cache_dir=tmp_path,
         session=FakeSession(responses),
+        live_session=kwargs.pop("live_session", None) or FakeSession(responses),
         sleep=sleeps.append,
         clock=lambda: next(ticks),
         rng=random.Random(7),
@@ -187,9 +191,24 @@ def test_a_reply_read_within_the_timeout_succeeds(tmp_path):
 
 def test_the_live_scoreboard_is_read_with_the_same_retries(tmp_path):
     board = json.dumps({"scoreboard": {"gameDate": "2099-11-10", "games": []}})
-    client, sleeps = make_client([FakeResponse(503), FakeResponse(text=board)], tmp_path)
+    live = FakeSession([FakeResponse(503), FakeResponse(text=board)])
+    client, sleeps = make_client([], tmp_path, live_session=live)
     assert client.fetch_live(ScoreBoard)["scoreboard"]["gameDate"] == "2099-11-10"
-    assert client.session.calls == 2 and len(sleeps) == 1
+    assert live.calls == 2 and len(sleeps) == 1
+    assert client.session.calls == 0, "the live feed never shares the stats session's cookies"
+
+
+def _cookies_kept(session) -> int:
+    headers = Message()
+    headers["Set-Cookie"] = "bm_sv=flagged; Domain=.nba.com; Path=/"
+    request = requests.Request("GET", "https://stats.nba.com/stats/x").prepare()
+    session.cookies.extract_cookies(MockResponse(headers), MockRequest(request))
+    return len(session.cookies)
+
+
+def test_the_live_session_keeps_no_bot_check_cookies():
+    assert _cookies_kept(requests.Session()) == 1
+    assert _cookies_kept(cookieless_session()) == 0
 
 
 def test_a_live_scoreboard_that_is_not_an_object_is_a_source_error(tmp_path):

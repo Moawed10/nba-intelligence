@@ -1,6 +1,7 @@
 import { Heart, MessageCircle, Repeat2 } from "lucide-react";
 
 import type { FanPosts } from "@/lib/api/types";
+import { CONTACT_EMAIL, mailto } from "@/lib/contact";
 import { formatRelativeTime } from "@/lib/format";
 
 function Count({ icon: Icon, value, label }: { icon: typeof Heart; value: number; label: string }) {
@@ -44,6 +45,18 @@ export function FanPostsSection({ data, teamName }: { data: FanPosts; teamName: 
               <Count icon={Heart} value={post.likes} label="likes" />
               <Count icon={Repeat2} value={post.reposts} label="reposts" />
               <Count icon={MessageCircle} value={post.replies} label="replies" />
+              {CONTACT_EMAIL && (
+                <a
+                  href={mailto(
+                    CONTACT_EMAIL,
+                    "Report a fan post",
+                    `This post on the ${teamName} page shouldn't be here:\n${post.url}\n\nWhy:\n`,
+                  )}
+                  className="inline-flex min-h-6 items-center hover:text-primary hover:underline"
+                >
+                  Report<span className="sr-only"> this post by @{post.author_handle}</span>
+                </a>
+              )}
             </p>
           </li>
         ))}
@@ -52,6 +65,8 @@ export function FanPostsSection({ data, teamName }: { data: FanPosts; teamName: 
         Public {data.source} posts from the past week that mention the team, ranked by likes, reposts and
         replies, with newer posts counting more. Filtered automatically, so it isn&apos;t a survey of all
         fans, and the views belong to their authors.
+        {CONTACT_EMAIL &&
+          " Report a post that shouldn't be here and it will be reviewed and removed if it breaks the rules."}
       </p>
     </div>
   );

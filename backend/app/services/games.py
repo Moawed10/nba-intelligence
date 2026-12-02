@@ -26,6 +26,7 @@ from app.schemas.resources import (
     GameSummary,
     GameTeam,
     LiveBoxInfo,
+    LiveStoppage,
 )
 from app.services.common import box, nba_today, shooting, stat_line, team_ref
 from app.stats import is_double_double
@@ -54,6 +55,13 @@ def _live_status(game: Game) -> str | None:
     return game.provider_status.get("gameStatusText") or None
 
 
+def _live_stoppage(game: Game) -> LiveStoppage | None:
+    stoppage = (game.provider_status or {}).get("stoppage")
+    if game.status != GameStatus.in_progress or not stoppage:
+        return None
+    return LiveStoppage(**stoppage)
+
+
 def _summary(game: Game, season: str, home: Team, away: Team) -> GameSummary:
     return GameSummary(
         id=game.id,
@@ -61,6 +69,7 @@ def _summary(game: Game, season: str, home: Team, away: Team) -> GameSummary:
         tipoff_at=game.tipoff_at,
         status=game.status,
         live_status=_live_status(game),
+        live_stoppage=_live_stoppage(game),
         season=season,
         season_type=game.season_type,
         home=GameTeam(team=team_ref(home), score=game.home_score),

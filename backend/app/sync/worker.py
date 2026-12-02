@@ -25,7 +25,6 @@ from app.models import (
     Game,
     GameStatus,
     IngestionRun,
-    Player,
     PlayerGameStats,
     RunStatus,
     SeasonType,
@@ -64,7 +63,8 @@ JOBS: dict[str, JobSpec] = {
     "game_logs": JobSpec(interval=timedelta(hours=6), active_interval=timedelta(minutes=10)),
     "metadata": JobSpec(interval=timedelta(hours=24)),
     "corrections": JobSpec(interval=timedelta(days=7)),
-    # Active players' season-by-season careers (one request per player, about ten minutes).
+    # Season-by-season careers of active players who played since theirs was stored (one request
+    # each).
     "careers": JobSpec(interval=timedelta(hours=24)),
     # Who guarded whom in finished games of this season; published some hours after the final.
     "matchups": JobSpec(interval=timedelta(hours=3)),
@@ -180,7 +180,7 @@ def job_executions(job: str, client: StatsSource, engine: Engine, season: int) -
         return [("fan_posts", {}, jobs.ingest_fan_posts())] if fan_posts.configured() else []
     if job == "careers":
         with Session(engine) as s:
-            active = list(s.scalars(select(Player.id).where(Player.is_active).order_by(Player.id)))
+            active = jobs.players_needing_careers(s)
         return [
             ("player_careers", {"first": batch[0], "count": len(batch)},
              jobs.ingest_player_careers(client, batch))

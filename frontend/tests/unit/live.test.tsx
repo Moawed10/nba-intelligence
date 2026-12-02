@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LiveLabel } from "@/components/data/live-label";
 import type { GameSummary } from "@/lib/api/types";
-import { CLOCK_COAST_MS, formatLiveClock, parseLiveClock, runningClock } from "@/lib/live";
+import {
+  CLOCK_COAST_MS,
+  formatLiveClock,
+  liveLabel,
+  parseLiveClock,
+  runningClock,
+  stoppageText,
+} from "@/lib/live";
 
 describe("live clock", () => {
   it("reads the period and the time left from the live status", () => {
@@ -22,12 +29,13 @@ describe("live clock", () => {
     expect(runningClock(latest, { period: "Q2", seconds: 400 }, 5_400).seconds).toBe(380);
   });
 
-  it("stops after a short coast and never goes below zero", () => {
+  it("goes back to the last stamp when no new one comes, and never goes below zero", () => {
     const previous = { period: "Q3", seconds: 50 };
-    expect(runningClock({ period: "Q3", seconds: 40 }, previous, 600_000).seconds).toBe(
-      40 - CLOCK_COAST_MS / 1000,
-    );
-    expect(runningClock({ period: "Q3", seconds: 3 }, { period: "Q3", seconds: 9 }, 15_000).seconds).toBe(0);
+    const latest = { period: "Q3", seconds: 40 };
+    expect(runningClock(latest, previous, CLOCK_COAST_MS).seconds).toBe(40 - CLOCK_COAST_MS / 1000);
+    expect(runningClock(latest, previous, CLOCK_COAST_MS + 1)).toEqual(latest);
+    expect(runningClock(latest, previous, 600_000)).toEqual(latest);
+    expect(runningClock({ period: "Q3", seconds: 3 }, { period: "Q3", seconds: 9 }, 10_000).seconds).toBe(0);
   });
 });
 
@@ -48,9 +56,7 @@ describe("LiveLabel", () => {
     act(() => vi.advanceTimersByTime(4_000));
     expect(screen.getByText("Live · Q2 6:21")).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(60_000));
-    expect(
-      screen.getByText(`Live · ${formatLiveClock({ period: "Q2", seconds: 385 - CLOCK_COAST_MS / 1000 })}`),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Live · Q2 6:25")).toBeInTheDocument();
 
     rerender(<LiveLabel game={game("Q2 6:10")} />);
     expect(screen.getByText("Live · Q2 6:10")).toBeInTheDocument();
@@ -60,5 +66,40 @@ describe("LiveLabel", () => {
     render(<LiveLabel game={game("Half")} />);
     act(() => vi.advanceTimersByTime(5_000));
     expect(screen.getByText("Live · Half")).toBeInTheDocument();
+  });
+});
+
+const stopped = (reason: "timeout" | "foul" | "free_throws" | "review", team_id: number | null) =>
+  ({
+    status: "in_progress",
+    live_status: "Q1 3:07",
+    live_stoppage: { reason, team_id },
+    home: { team: { id: 1, name: "76ers" }, score: 20 },
+    away: { team: { id: 2, name: "Grizzlies" }, score: 13 },
+  }) as GameSummary;
+
+describe("why the clock stopped", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("names the reason and the team in plain words", () => {
+    expect(liveLabel(stopped("timeout", 2))).toBe("Live · Q1 3:07 · Grizzlies timeout");
+    expect(liveLabel(stopped("timeout", null))).toBe("Live · Q1 3:07 · Timeout");
+    expect(liveLabel(stopped("foul", 1))).toBe("Live · Q1 3:07 · Foul on the 76ers");
+    expect(liveLabel(stopped("free_throws", 2))).toBe("Live · Q1 3:07 · Grizzlies free throws");
+    expect(liveLabel(stopped("review", 1))).toBe("Live · Q1 3:07 · Replay review");
+    expect(stoppageText(game("Q1 3:07"))).toBeNull();
+  });
+
+  it("holds the clock while the game is stopped", () => {
+    const { rerender } = render(<LiveLabel game={game("Q1 3:20")} />);
+    rerender(<LiveLabel game={game("Q1 3:07")} />);
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(screen.getByText("Live · Q1 3:04")).toBeInTheDocument();
+
+    rerender(<LiveLabel game={stopped("timeout", 2)} />);
+    expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(screen.getByText("Live · Q1 3:07 · Grizzlies timeout")).toBeInTheDocument();
   });
 });

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.config import Settings
+from app.ingestion import fan_posts
 from app.ingestion.fan_posts import KEEP_PER_TEAM, score, team_terms, transform_posts
 
 NOW = datetime(2099, 11, 3, 12, tzinfo=UTC)
@@ -73,6 +74,52 @@ def test_a_team_word_inside_another_word_does_not_count():
 def test_everyday_nicknames_need_the_full_name():
     assert team_terms("Miami", "Heat") == ["Miami Heat"]
     assert team_terms("Los Angeles", "Lakers") == ["Lakers", "Los Angeles Lakers"]
+
+
+@pytest.mark.parametrize(
+    ("city", "name", "text"),
+    [
+        (
+            "Denver",
+            "Nuggets",
+            "ordered 6 piece chicken nuggets and they gave me 7, happy thanksgiving",
+        ),
+        (
+            "New Orleans",
+            "Pelicans",
+            "A pod of pelicans on the upper Mississippi River #Pelicans #Birds",
+        ),
+        ("Dallas", "Mavericks", "Old Apple OSes never die: Mac OS X Mavericks still runs great"),
+    ],
+)
+def test_a_nickname_that_is_also_an_everyday_thing_needs_basketball_around_it(city, name, text):
+    assert transform_posts(1, team_terms(city, name), [post(text)], NOW) == []
+
+
+@pytest.mark.parametrize(
+    ("city", "name", "text"),
+    [
+        ("Denver", "Nuggets", "Nuggets lost again tonight and the bench was the reason"),
+        (
+            "New Orleans",
+            "Pelicans",
+            "Watching Suns-Pelicans with nothing riding on it, a good sign",
+        ),
+        ("Denver", "Nuggets", "The Denver Nuggets have quietly put together a great month"),
+    ],
+)
+def test_an_everyday_nickname_counts_in_a_post_about_basketball(city, name, text):
+    assert len(transform_posts(1, team_terms(city, name), [post(text)], NOW)) == 1
+
+
+def test_a_clear_nickname_needs_no_basketball_words():
+    assert len(transform_posts(1, TERMS, [post("Happy Thanksgiving, Lakers family!")], NOW)) == 1
+
+
+def test_bluesky_searches_retry_dropped_connections_with_a_short_timeout():
+    retry = fan_posts._http().get_adapter("https://bsky.social").max_retries
+    assert retry.total == 3 and retry.backoff_factor > 0 and "GET" in retry.allowed_methods
+    assert max(fan_posts.TIMEOUT) < 30
 
 
 def test_each_author_appears_once_and_the_best_posts_come_first():

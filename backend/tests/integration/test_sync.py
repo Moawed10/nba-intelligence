@@ -2,7 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 import pytest
-from sqlalchemy import select, update
+import requests
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.ingestion import jobs
@@ -17,7 +18,9 @@ from app.models import (
     PlayerGameStats,
     PlayerInjury,
     PlayerMatchup,
+    PlayerSeason,
     RunStatus,
+    SeasonType,
     SyncEvent,
     SyncEventType,
     SyncSchedule,
@@ -333,6 +336,41 @@ def test_fan_post_sync_replaces_posts_so_deleted_ones_leave(engine):
         jobs.run_job(engine, "fan_posts", {}, jobs.ingest_fan_posts(found()))
 
 
+def test_a_team_whose_search_fails_keeps_its_posts_while_the_others_refresh(engine):
+    with Session(engine) as s, s.begin():
+        upsert(s, Team, [
+            {"id": 1, "abbreviation": "AAA", "city": "Testville", "name": "Lakers"},
+            {"id": 2, "abbreviation": "BBB", "city": "Otherton", "name": "Celtics"},
+        ], ["id"])  # fmt: skip
+    now = datetime.now(UTC).isoformat()
+
+    def search(key, *, down=()):
+        def find(query, since):
+            team = "Lakers" if "Lakers" in query else "Celtics"
+            if team in down:
+                raise requests.ConnectionError("Remote end closed connection without response")
+            return [{
+                "uri": f"at://did:plc:x/app.bsky.feed.post/{team}{key}",
+                "author": {"handle": f"{team.lower()}{key}.example.com"},
+                "record": {"text": f"The {team} look great on defense this week", "createdAt": now},
+                "likeCount": 9,
+            }]  # fmt: skip
+
+        return find
+
+    jobs.run_job(engine, "fan_posts", {}, jobs.ingest_fan_posts(search("old")))
+    run = jobs.run_job(
+        engine, "fan_posts", {}, jobs.ingest_fan_posts(search("new", down={"Celtics"}))
+    )
+    assert (run.status, run.rows_rejected) == (RunStatus.succeeded, 1)
+    with Session(engine) as s:
+        handles = sorted(p.author_handle for p in s.scalars(select(FanPost)))
+    assert handles == ["celticsold.example.com", "lakersnew.example.com"]
+    with pytest.raises(jobs.PartialResponseError):
+        jobs.run_job(engine, "fan_posts", {},
+                     jobs.ingest_fan_posts(search("x", down={"Lakers", "Celtics"})))  # fmt: skip
+
+
 def test_the_fan_post_job_does_nothing_without_credentials(engine, source, monkeypatch):
     monkeypatch.setattr("app.sync.worker.fan_posts.configured", lambda: False)
     assert worker.job_executions("fan_posts", source, engine, SEASON) == []
@@ -349,6 +387,35 @@ def test_matchup_games_with_unusable_replies_are_skipped_without_ending_the_batc
     run = jobs.run_job(engine, "player_matchups", {"t": 3}, body)
     assert (run.status, run.rows_rejected) == (RunStatus.succeeded, len(repeated))
     assert refused == []
+
+
+def test_careers_are_refetched_only_for_players_who_played_since_theirs_was_stored(engine, source):
+    worker.run_due(engine, source, NOW)
+    with Session(engine) as s, s.begin():
+        s.execute(update(Player).values(is_active=True))
+        ids = sorted(s.scalars(select(Player.id)))
+        played, idle = ids[0], ids[1]
+        assert jobs.players_needing_careers(s) == ids  # nothing stored yet
+        jobs.ensure_season(s, SEASON)
+        # The stat columns are required; their values don't matter here.
+        zeros = {c.name: 0 for c in PlayerSeason.__table__.columns
+                 if not c.nullable and c.server_default is None and not c.primary_key
+                 and c.name != "source_endpoint"}  # fmt: skip
+        upsert(s, PlayerSeason, [
+            {"player_id": p, "season_type": SeasonType.regular, "season_id": SEASON,
+             "team_abbreviation": "AAA", "source_endpoint": "test", **zeros}
+            for p in ids
+        ], ["player_id", "season_type", "season_id", "team_abbreviation"])  # fmt: skip
+    with Session(engine) as s, s.begin():
+        assert jobs.players_needing_careers(s) == []
+        # A new or corrected game after the stored career puts only that player back on the list.
+        s.execute(
+            update(PlayerGameStats)
+            .where(PlayerGameStats.player_id == played)
+            .values(updated_at=func.now() + timedelta(minutes=1))
+        )
+        assert jobs.players_needing_careers(s) == [played]
+        assert idle not in jobs.players_needing_careers(s)
 
 
 def test_careers_skip_players_with_empty_replies_and_stop_only_when_refused(engine, source):

@@ -11,10 +11,11 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   const stamps = useRef<{ latest: Stamp | null; previous: Stamp | null }>({ latest: null, previous: null });
   const [shown, setShown] = useState<{ from: string; text: string } | null>(null);
   const status = game.live_status;
+  const stopped = game.live_stoppage != null;
 
   useEffect(() => {
     const clock = parseLiveClock(status);
-    if (!status || !clock) {
+    if (!status || !clock || stopped) {
       stamps.current = { latest: null, previous: null };
       return;
     }
@@ -31,7 +32,8 @@ export function LiveLabel({ game }: { game: GameSummary }) {
       setShown({ from: status, text });
     }, 1_000);
     return () => clearInterval(timer);
-  }, [status]);
+  }, [status, stopped]);
 
-  return <>{liveLabel({ ...game, live_status: shown?.from === status ? shown.text : status })}</>;
+  const running = !stopped && shown?.from === status;
+  return <>{liveLabel({ ...game, live_status: running ? shown.text : status })}</>;
 }

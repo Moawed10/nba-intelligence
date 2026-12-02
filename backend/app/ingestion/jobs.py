@@ -2,11 +2,13 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import requests
 from nba_api.live.nba.endpoints.boxscore import BoxScore
+from nba_api.live.nba.endpoints.playbyplay import PlayByPlay
 from nba_api.live.nba.endpoints.scoreboard import ScoreBoard
 from nba_api.stats.endpoints import (
     BoxScoreMatchupsV3,
@@ -22,7 +24,7 @@ from nba_api.stats.endpoints import (
     TeamYearByYearStats,
 )
 from nba_api.stats.static import teams as static_teams
-from sqlalchemy import Engine, delete, func, literal, select, tuple_, update
+from sqlalchemy import Engine, delete, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -43,6 +45,7 @@ from app.ingestion.transforms import (
     LiveGame,
     Rejection,
     current_season_start_year,
+    live_clock_at,
     season_label,
     transform_attendance,
     transform_live_boxscore,
@@ -53,6 +56,7 @@ from app.ingestion.transforms import (
     transform_players,
     transform_schedule,
     transform_scoreboard,
+    transform_stoppage,
     transform_team_advanced,
     transform_team_history,
     transform_team_logs,
@@ -224,8 +228,11 @@ def _apply_live_game(session: Session, game: Game, seen: LiveGame, now: datetime
         if home is not None and away is not None:
             values.update(home_score=home, away_score=away)
     provider = game.provider_status or {}
-    if provider.get("gameStatusText") != seen.status_text:
-        values["provider_status"] = {**provider, "gameStatusText": seen.status_text}
+    stored = (provider.get("gameStatusText"), provider.get("stoppage"))
+    if stored != (seen.status_text, seen.stoppage):
+        values["provider_status"] = {
+            **provider, "gameStatusText": seen.status_text, "stoppage": seen.stoppage,
+        }  # fmt: skip
     if not any(getattr(game, k) != v for k, v in values.items()):
         return False
     for key, value in values.items():
@@ -236,17 +243,29 @@ def _apply_live_game(session: Session, game: Game, seen: LiveGame, now: datetime
 
 def poll_live_scores(engine: Engine, client: StatsSource, dates: list[date], now: datetime) -> int:
     with Session(engine) as session:
-        started = session.scalars(select(Game.id).where(
+        rows = session.execute(select(Game.id, Game.tipoff_at, Game.provider_status).where(
             Game.game_date.in_(dates), Game.status.in_(LIVE_POLLED),
             Game.tipoff_at <= now + LIVE_LEAD,
         )).all()  # fmt: skip
+    tipoffs = {r.id: r.tipoff_at for r in rows}
+    shown = {r.id: (r.provider_status or {}).get("gameStatusText") for r in rows}
+    started = list(tipoffs)
     seen: dict[str, LiveGame] = {}
     for game_id in started:
         try:
             payload = client.fetch_live(BoxScore, game_id=game_id)
-            seen.update(transform_live_boxscore(payload))
+            live = transform_live_boxscore(payload)
+            game = live.get(game_id)
+            held = game is not None and game.status_text == shown[game_id]
+            if held and game.status == GameStatus.in_progress:
+                live[game_id] = replace(game, stoppage=_stoppage(client, game_id, payload))
+            seen.update(live)
             live_boxscore.record(engine, game_id, payload, now)  # the game page's live box score
-        except NonRetryableSourceError:
+        except NonRetryableSourceError as error:
+            if tipoffs[game_id] <= now:
+                log.warning("live box score refused after tip-off", extra={
+                    "game_id": game_id, "detail": str(error)[:200],
+                })  # fmt: skip
             continue
         except StatsSourceError as error:
             log.warning("live box score unavailable", extra={
@@ -257,6 +276,21 @@ def poll_live_scores(engine: Engine, client: StatsSource, dates: list[date], now
     with Session(engine) as session, session.begin():
         games = session.scalars(select(Game).where(Game.id.in_(seen))).all()
         return sum(_apply_live_game(session, g, seen[g.id], now) for g in games)
+
+
+def _stoppage(client: StatsSource, game_id: str, box: dict[str, Any]) -> dict[str, Any] | None:
+    """Why a clock that hasn't moved since the last poll is stopped. Asked only then, so a game in
+    play costs no extra request."""
+    at = live_clock_at(box)
+    if at is None:
+        return None
+    try:
+        return transform_stoppage(client.fetch_live(PlayByPlay, game_id=game_id), at)
+    except StatsSourceError as error:
+        log.warning("live play-by-play unavailable", extra={
+            "game_id": game_id, "error": type(error).__name__, "detail": str(error)[:200],
+        })  # fmt: skip
+        return None
 
 
 def _scoreboard_games(client: StatsSource, dates: list[date]) -> dict[str, LiveGame]:
@@ -384,6 +418,27 @@ def ingest_player_careers(
 
 
 MATCHUP_FAILURE_LIMIT = 2
+
+
+def players_needing_careers(session: Session) -> list[int]:
+    """Active players whose career can have changed since it was stored: none stored yet, or a game
+    played (or corrected) after the newest stored row. updated_at moves only when a row changes, so
+    a player the source has not caught up on stays listed until it has; everyone else is skipped,
+    which on a typical day leaves a few dozen requests instead of one per active player."""
+
+    def latest(model):
+        at = func.max(func.coalesce(model.updated_at, model.first_ingested_at))
+        return select(model.player_id, at.label("at")).group_by(model.player_id)
+
+    written = latest(PlayerSeason).subquery()
+    played = latest(PlayerGameStats).where(PlayerGameStats.minutes > 0).subquery()
+    return list(session.scalars(
+        select(Player.id)
+        .outerjoin(written, written.c.player_id == Player.id)
+        .outerjoin(played, played.c.player_id == Player.id)
+        .where(Player.is_active, or_(written.c.at.is_(None), played.c.at > written.c.at))
+        .order_by(Player.id)
+    ))  # fmt: skip
 
 
 def games_missing_matchups(
@@ -548,30 +603,47 @@ FAN_POST_PAUSE_SECONDS = 1.0
 
 
 def ingest_fan_posts(search: fan_posts.Search | None = None) -> Callable[[RunContext], None]:
-    """Replaces each team's posts with the current best; any failed search keeps the old set."""
+    """Replaces each team's posts with the current best. A team whose search fails even after
+    retries keeps its old set, so one dropped connection no longer discards the whole run."""
 
     def body(ctx: RunContext) -> None:
         session = ctx.session
         find = search or fan_posts.client()
         now = datetime.now(UTC)
         rows: list[dict[str, Any]] = []
+        searched: list[int] = []
+        failed: list[str] = []
         for team_id, city, name in session.execute(select(Team.id, Team.city, Team.name)).all():
             terms = fan_posts.team_terms(city, name)
-            found = {
-                post["uri"]: post
-                for term in terms
-                for post in find(f'"{term}"', now - fan_posts.WINDOW)
-                if post.get("uri")
-            }
+            try:
+                found = {
+                    post["uri"]: post
+                    for term in terms
+                    for post in find(f'"{term}"', now - fan_posts.WINDOW)
+                    if post.get("uri")
+                }
+            except requests.RequestException as error:
+                failed.append(name)
+                ctx.rejected += 1
+                if len(ctx.rejection_samples) < 5:
+                    ctx.rejection_samples.append({"team": name, "error": type(error).__name__})
+                continue
+            searched.append(team_id)
             ctx.fetched += len(found)
             rows += fan_posts.transform_posts(team_id, terms, found.values(), now)
             if search is None:
                 time.sleep(FAN_POST_PAUSE_SECONDS)
+        if not searched:
+            raise PartialResponseError(f"every team's search failed: {', '.join(failed)}")
+        if failed:
+            log.warning("fan post searches failed", extra={"teams": failed})
         ctx.valid += len(rows)
-        stored = session.scalar(select(func.count()).select_from(FanPost)) or 0
+        stored = session.scalar(
+            select(func.count()).select_from(FanPost).where(FanPost.team_id.in_(searched))
+        ) or 0  # fmt: skip
         if not rows and stored:
             raise PartialResponseError(f"search found no usable posts, {stored} stored")
-        session.execute(delete(FanPost))
+        session.execute(delete(FanPost).where(FanPost.team_id.in_(searched)))
         ctx.counted(upsert(session, FanPost, rows, ["team_id", "uri"],
                            provenance=provenance(ctx.run_id, fan_posts.SOURCE)))  # fmt: skip
 

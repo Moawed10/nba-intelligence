@@ -17,13 +17,31 @@ export function shouldFollow(game: GameSummary): boolean {
   return untilTipoff < BEFORE_TIPOFF_MS && untilTipoff > -LONGEST_GAME_MS;
 }
 
+export function stoppageText(game: GameSummary): string | null {
+  const stoppage = game.live_stoppage;
+  if (!stoppage) return null;
+  const team = [game.home.team, game.away.team].find((t) => t.id === stoppage.team_id)?.name;
+  switch (stoppage.reason) {
+    case "timeout":
+      return team ? `${team} timeout` : "Timeout";
+    case "foul":
+      return team ? `Foul on the ${team}` : "Foul";
+    case "free_throws":
+      return team ? `${team} free throws` : "Free throws";
+    case "review":
+      return "Replay review";
+  }
+}
+
 export function liveLabel(game: GameSummary): string {
   if (!isLive(game)) return "Waiting for the final score";
-  return game.live_status ? `Live · ${game.live_status}` : "Live";
+  if (!game.live_status) return "Live";
+  const why = stoppageText(game);
+  return why ? `Live · ${game.live_status} · ${why}` : `Live · ${game.live_status}`;
 }
 
 const CLOCK = /^(.*\S)\s+(\d{1,2}):(\d{2})$/;
-export const CLOCK_COAST_MS = 20_000;
+export const CLOCK_COAST_MS = 12_000;
 
 export type LiveClock = { period: string; seconds: number };
 
@@ -39,8 +57,9 @@ export function formatLiveClock({ period, seconds }: LiveClock): string {
 
 /**
  * The feed stamps the clock at each play, so between plays the shown clock runs on from the last
- * stamp — but only once the clock has been seen moving, and for at most CLOCK_COAST_MS, so a
- * timeout or free throws freeze it instead of running it down.
+ * stamp, but only once the clock has been seen moving. During play a new stamp comes every few
+ * seconds; none for CLOCK_COAST_MS means a timeout or free throws, so the clock goes back to the
+ * last stamp instead of resting on a time the game never reached.
  */
 export function runningClock(
   latest: LiveClock,
@@ -48,7 +67,7 @@ export function runningClock(
   sinceLatestMs: number,
 ): LiveClock {
   const moving = previous !== null && previous.period === latest.period && previous.seconds > latest.seconds;
-  if (!moving) return latest;
-  const elapsed = Math.floor(Math.min(Math.max(sinceLatestMs, 0), CLOCK_COAST_MS) / 1000);
+  if (!moving || sinceLatestMs > CLOCK_COAST_MS) return latest;
+  const elapsed = Math.floor(Math.max(sinceLatestMs, 0) / 1000);
   return { period: latest.period, seconds: Math.max(latest.seconds - elapsed, 0) };
 }
