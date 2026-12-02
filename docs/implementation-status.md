@@ -40,11 +40,11 @@ Release gates and blockers are tracked in [release-readiness.md](release-readine
 | 10 | Player Comparison | Complete | 100% (9/9) | None |
 | 11 | Overview & Games | Complete | 100% (9/9) | None |
 | 12 | Accessibility Audit | Verification Pending | 90% (9/10) | VoiceOver pass needs a person |
-| 13 | Performance & Security | In Progress | 75% (9/12) | Query profiling, cache tuning, rendering, Web Vitals |
+| 13 | Performance & Security | In Progress | 83% (10/12) | Cache tuning, rendering, field Web Vitals |
 | 14 | Testing & Integration | Complete | 100% (10/10) | None |
 | 15 | Deployment & Portfolio | Not Started | 0% (0/14) | Release gates |
 
-**Overall:** 164 / 182 verified deliverables = **90%**.
+**Overall:** 165 / 182 verified deliverables = **91%**.
 
 Progress = verified completed deliverables ÷ required deliverables, rounded. Allowed statuses: Not Started, In Progress, Blocked, Verification Pending, Complete. Criterion results: Pass, Fail, Not Verified.
 
@@ -701,11 +701,11 @@ The "recent games" block from the original design was folded into the game log, 
 
 ### Phase 13 — Performance, Security & Reliability
 
-**Status:** In Progress · **Progress:** 75% (9/12) · **Dependencies:** Core functionality
+**Status:** In Progress · **Progress:** 83% (10/12) · **Dependencies:** Core functionality
 
 #### Deliverables
 
-- [ ] Query profiling (`EXPLAIN ANALYZE` on primary endpoints): no query plans recorded; endpoint latencies were measured in Phase 4 ([test-report.md](test-report.md))
+- [x] Query profiling (`EXPLAIN ANALYZE` on primary endpoints): 19 endpoints' statements profiled on real data; the one avoidable scan got an index, and prediction history went from 96 ms to 11 ms ([test-report.md](test-report.md#query-plans-2026-11-29))
 - [x] N+1 fixes: `tests/api/test_queries.py` checks that query counts don't grow with page size and that a box score takes at most 4 queries
 - [x] Response-time optimization: player forecasts profiled and the unused defender query removed from serving; p95 at 20 clients went from 23.0 s to 2.8 s with 0 errors ([test-report.md](test-report.md#player-forecast-speed-2026-11-27)). Read endpoints meet their gates locally
 - [ ] Cache tuning: the in-process cache exists ([ADR 0004](decisions/0004-in-process-cache.md)); its sizes and lifetimes haven't been tuned against measurements
@@ -722,9 +722,9 @@ The "recent games" block from the original design was folded into the game log, 
 
 | Criterion | Threshold | Actual | Status |
 |---|---|---|---|
-| LCP p75 | ≤ 2.5 s | Not measured | Not Verified |
-| INP p75 | ≤ 200 ms | Not measured | Not Verified |
-| CLS p75 | ≤ 0.1 | Not measured | Not Verified |
+| LCP p75 | ≤ 2.5 s | Lab only: 384 ms desktop, 500 ms phone at 4× CPU, 9 pages ([test-report.md](test-report.md#page-speed-2026-11-29)); no field data until deployed | Not Verified |
+| INP p75 | ≤ 200 ms | Lab stand-in only: 56 ms desktop, 80 ms phone for the theme toggle; no field data until deployed | Not Verified |
+| CLS p75 | ≤ 0.1 | Lab only: 0 on both setups, after fixing the game page (was 0.397 on desktop); no field data until deployed | Not Verified |
 | Successful responses under load test | ≥ 95% | 100%: 0 unexpected responses in 5,000 requests (5 scenarios × 1,000, 20 clients) on a restored copy of the real data, on the development Mac; not hosted | Pass |
 | Critical/high vulnerabilities in prod deps | 0 | 0 (pip-audit; `npm audit --audit-level=high`) in CI | Pass |
 | Secrets committed | 0 | 0 (gitleaks over the full history in CI) | Pass |
@@ -733,7 +733,7 @@ The "recent games" block from the original design was folded into the game log, 
 | Pool within configured limits | Yes | Pool timeout returns 503 `database_busy` (`test_failure_paths.py`) | Pass |
 | Failed ingestion corrupts data | Never | Never in tests: partial responses write nothing and failures roll back (`test_ingestion.py`) | Pass |
 
-**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (3 deliverables and Core Web Vitals open)
+**Evidence:** [test-report.md](test-report.md), [release-readiness.md](release-readiness.md), CI `backend` and `security` jobs. · **Decision:** In Progress (2 deliverables open; Core Web Vitals measured in the lab only)
 
 ---
 

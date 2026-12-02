@@ -73,6 +73,7 @@ class Prediction(Base):
         Index("ix_predictions_player_created", "player_id", "created_at"),
         Index("ix_predictions_game", "game_id"),
         Index("ix_predictions_release_kind", "release_id", "kind"),
+        Index("ix_predictions_supersedes", "supersedes_prediction_id"),
     )  # fmt: skip
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

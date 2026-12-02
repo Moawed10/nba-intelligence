@@ -159,9 +159,11 @@ function Matchup({
   pageLink = true,
   headingLevel = 3,
   liveBox = false,
+  review,
 }: {
   game: GameSummary;
   fullBox?: boolean;
+  review?: GameForecastReview | null;
   /** Both teams' live box score while the game is on (the game's own page only). */
   liveBox?: boolean;
   forecast?: { result: GameForecastResult | undefined; pending: boolean; error: unknown };
@@ -223,7 +225,9 @@ function Matchup({
       {game.status === "scheduled" && forecast && (
         <ScoreForecast game={game} headingLevel={headingLevel} {...forecast} />
       )}
-      {game.status === "final" && <PredictionReview game={game} headingLevel={headingLevel} />}
+      {game.status === "final" && (
+        <PredictionReview game={game} headingLevel={headingLevel} initial={review} />
+      )}
       {(game.status === "postponed" || game.status === "cancelled") && <WithdrawnForecast game={game} />}
       {game.status === "scheduled" && <PlayerShortcuts game={game} headingLevel={headingLevel} />}
 
@@ -447,12 +451,21 @@ function WithdrawnForecast({ game }: { game: GameSummary }) {
 }
 
 /** A finished game: the score predicted before tip-off next to the final score. */
-function PredictionReview({ game, headingLevel }: { game: GameSummary; headingLevel: 2 | 3 }) {
+function PredictionReview({
+  game,
+  headingLevel,
+  initial,
+}: {
+  game: GameSummary;
+  headingLevel: 2 | 3;
+  initial?: GameForecastReview | null;
+}) {
   const Heading = `h${headingLevel}` as const;
   const review = useQuery({
     queryKey: ["game-review", game.id],
     queryFn: ({ signal }) =>
       clientGet<GameForecastReview>(`/predictions/games/${game.id}`, undefined, signal),
+    initialData: initial ?? undefined,
   });
   const data = review.data;
   if (!data?.forecast || data.home_score == null || data.away_score == null) return null;
@@ -562,7 +575,7 @@ function PlayerShortcuts({ game, headingLevel }: { game: GameSummary; headingLev
 }
 
 /** One game on its own page: the matchup with its score forecast when it is still to be played. */
-export function GameMatchup({ game }: { game: GameSummary }) {
+export function GameMatchup({ game, review }: { game: GameSummary; review?: GameForecastReview | null }) {
   const scheduled = game.status === "scheduled";
   const forecasts = useQuery({
     queryKey: ["game-forecasts", [game.id]],
@@ -577,6 +590,7 @@ export function GameMatchup({ game }: { game: GameSummary }) {
       liveBox
       pageLink={false}
       headingLevel={2}
+      review={review}
       forecast={
         scheduled
           ? { result: forecasts.data?.[0], pending: forecasts.isPending, error: forecasts.error }

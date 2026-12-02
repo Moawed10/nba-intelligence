@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/data/page-header";
 import { LiveRefresh } from "@/components/data/live-refresh";
 import { LoadingBlock } from "@/components/data/state-view";
 import { serverTry } from "@/lib/api/server";
-import type { GameDetail } from "@/lib/api/types";
+import type { GameDetail, GameForecastReview } from "@/lib/api/types";
 import { formatGameDate } from "@/lib/format";
 
 import { GameMatchup } from "../../_overview/interactive";
@@ -42,6 +42,10 @@ async function GameView({ params }: { params: Promise<{ id: string }> }) {
   if (result.error?.status === 404) notFound();
   if (result.error) return <ApiErrorView error={result.error} />;
   const game = result.data;
+  const review =
+    game.status === "final"
+      ? (await serverTry<GameForecastReview>(`/predictions/games/${game.id}`)).data
+      : null;
   return (
     <>
       <PageHeader
@@ -51,9 +55,12 @@ async function GameView({ params }: { params: Promise<{ id: string }> }) {
         description={`${formatGameDate(game.game_date, true)}${game.arena ? ` · ${game.arena}` : ""}`}
       />
       <LiveRefresh games={[game]} />
-      <GameMatchup game={game} />
+      <GameMatchup game={game} review={review} />
       <p className="mt-6 text-subhead">
-        <Link href={`/games?date=${game.game_date}`} className="inline-flex items-center font-medium text-primary hover:underline pointer-coarse:min-h-11">
+        <Link
+          href={`/games?date=${game.game_date}`}
+          className="inline-flex items-center font-medium text-primary hover:underline pointer-coarse:min-h-11"
+        >
           All games on {formatGameDate(game.game_date, true)}
         </Link>
       </p>
