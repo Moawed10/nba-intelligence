@@ -39,3 +39,6 @@ frontend/next-env.d.ts
 # Full-stack test runs
 backend/.fullstack/
 frontend/.next-fullstack/
+
+# Database dumps from deploy/offsite-backup.sh
+/backups/

@@ -12,7 +12,7 @@ Current state of the release gates, as of 2026-11-02. Evidence lives in [test-re
 
 ## Release blockers
 
-1. **No hosted deployment.** No host has been chosen or authorized, so hosted smoke tests cannot run.
+1. **No hosted deployment.** No host has been chosen or authorized, so hosted smoke tests cannot run. Everything up to that is prepared in [hosting.md](hosting.md): HTTPS through Caddy, server setup, alerts and off-server backups.
 2. **NBA source access from a host is unknown.** Run `app.cli source-check` from the candidate host. If blocked, use the [remote worker arrangement](deployment.md#nba-source-access).
 3. **Seven-day thresholds are pending.** Healthy request success of at least 99% and scheduled ingestion success of at least 95% need seven days of a running deployment.
 4. **The worker is not supervised anywhere yet.** While it is stopped, nothing syncs and nothing is scored. Compose restarts it once deployed.

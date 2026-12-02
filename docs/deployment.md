@@ -1,6 +1,6 @@
 # Deployment and operations
 
-Nothing has been deployed yet. This guide is ready to follow, and each step says how far it has been tested. Results are in [test-report.md](test-report.md#deployment-and-operations-rehearsal-2026-11-02).
+Nothing has been deployed yet. This guide is ready to follow, and each step says how far it has been tested. For the order to do it in on a new server, with HTTPS, alerts and off-server backups, follow [hosting.md](hosting.md). Results are in [test-report.md](test-report.md#deployment-and-operations-rehearsal-2026-11-02).
 
 ## What runs
 

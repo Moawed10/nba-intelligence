@@ -163,6 +163,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker compose config --quiet
+      - name: The edge profile and its Caddyfile are valid
+        run: |
+          docker compose --profile edge config --quiet
+          docker run --rm -e SITE_DOMAIN=example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2 caddy validate --config /etc/caddy/Caddyfile
       - name: Build the API, worker and web images
         run: docker compose build
       - name: Start the stack
