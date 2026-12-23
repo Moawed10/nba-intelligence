@@ -1,0 +1,6 @@
+artifacts
+.cache
+.venv
+tests
+scripts
+.env*

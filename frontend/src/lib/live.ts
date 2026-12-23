@@ -1,6 +1,8 @@
 import type { GameSummary } from "@/lib/api/types";
 
-export const LIVE_POLL_MS = 5_000;
+export const SNAPSHOT_MODE = process.env.NEXT_PUBLIC_LIVE_UPDATES === "snapshot";
+export const LIVE_POLL_MS = SNAPSHOT_MODE ? 60_000 : 5_000;
+export const LIVE_BOX_POLL_MS = SNAPSHOT_MODE ? 60_000 : 30_000;
 export const IDLE_POLL_MS = 60_000;
 const LONGEST_GAME_MS = 6 * 60 * 60_000;
 const BEFORE_TIPOFF_MS = 15 * 60_000;
@@ -33,7 +35,7 @@ export function stoppageText(game: GameSummary): string | null {
   }
 }
 
-export const LIVE_DELAYED_MS = 120_000;
+export const LIVE_DELAYED_MS = SNAPSHOT_MODE ? 10 * 60_000 : 120_000;
 
 /** The live feed answers every few seconds, timeouts and halftime included, so a game it hasn't
  * answered for in two minutes shows its last score as delayed rather than as current. */
@@ -42,10 +44,16 @@ export function isDelayed(game: GameSummary, now: number): boolean {
   return now - Date.parse(game.live_checked_at) > LIVE_DELAYED_MS;
 }
 
-export function liveLabel(game: GameSummary, delayed = false): string {
+export function updatedAgo(game: GameSummary, now: number): string | null {
+  if (!isLive(game) || !game.live_checked_at) return null;
+  const minutes = Math.floor(Math.max(now - Date.parse(game.live_checked_at), 0) / 60_000);
+  return minutes < 1 ? "updated just now" : `updated ${minutes} min ago`;
+}
+
+export function liveLabel(game: GameSummary, delayed = false, updated: string | null = null): string {
   if (!isLive(game)) return "Waiting for the final score";
   const why = delayed ? "updates delayed" : stoppageText(game);
-  const parts = ["Live", game.live_status, why].filter(Boolean);
+  const parts = ["Live", game.live_status, why, delayed ? null : updated].filter(Boolean);
   return parts.join(" · ");
 }
 

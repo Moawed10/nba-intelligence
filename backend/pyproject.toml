@@ -36,6 +36,9 @@ dev = [
     "types-cachetools",
 ]
 
+[tool.vercel]
+entrypoint = "app.vercel:app"
+
 [tool.setuptools.packages.find]
 include = ["app*"]
 

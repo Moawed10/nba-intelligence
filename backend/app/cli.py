@@ -174,6 +174,29 @@ def ops_check_command() -> int:
     return 1 if any(c.status == "fail" for c in checks) else 0
 
 
+def online_command(action: str, confirmed: bool) -> int:
+    """Build, update or keep updating the compact online copy (NBA_ONLINE_DATABASE_URL)."""
+    from app.online import push
+
+    settings = get_settings()
+    if settings.online_database_url is None:
+        print("NBA_ONLINE_DATABASE_URL is not set", file=sys.stderr)
+        return 2
+    source = settings.database_url
+    target = settings.online_database_url.get_secret_value()
+    manifest = settings.online_manifest
+    if action == "build":
+        if manifest.exists() and not confirmed:
+            print("A copy already exists; add --yes to recreate it", file=sys.stderr)
+            return 2
+        push.build(source, target, manifest)
+    if action != "worker":
+        print(json.dumps(push.push(source, target, manifest)))
+        return 0
+    push.run_forever(source, target, manifest)
+    return 0
+
+
 def sync_report_command(days: int) -> int:
     from app.ops import sync_success
 
@@ -269,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "source-check", help="Check that this host can reach stats.nba.com and the live feed"
     )
+    online = sub.add_parser("online", help="The compact online copy of the database")
+    online.add_argument("action", choices=("build", "push", "worker"))
+    online.add_argument("--yes", action="store_true", help="Recreate an existing copy")
     report = sub.add_parser(
         "sync-report", help="Share of ingestion runs that succeeded; exit 1 below 95%%"
     )
@@ -291,6 +317,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ops-check":
         configure_logging()
         return ops_check_command()
+    if args.command == "online":
+        configure_logging()
+        return online_command(args.action, args.yes)
     if args.command == "sync-report":
         return sync_report_command(args.days)
     if args.command == "source-check":

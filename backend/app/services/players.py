@@ -603,12 +603,17 @@ MATCHUP_MEETINGS = 10
 
 MATCHUP_DEFENDERS = 4
 DEFENDERS_SQL = text("""
-    WITH latest AS (
+    WITH faced AS MATERIALIZED (
+        SELECT f.def_player_id
+        FROM (SELECT DISTINCT def_player_id FROM player_matchups WHERE off_player_id = :p) f
+        WHERE EXISTS (SELECT 1 FROM player_matchups t
+                      WHERE t.def_player_id = f.def_player_id AND t.def_team_id = :t)
+    ), latest AS (
         SELECT DISTINCT ON (m.def_player_id) m.def_player_id, m.def_team_id, g.game_date
-        FROM player_matchups m JOIN games g ON g.id = m.game_id
-        WHERE m.def_player_id IN (
-            SELECT def_player_id FROM player_matchups WHERE off_player_id = :p)
-        ORDER BY m.def_player_id, g.game_date DESC
+        FROM faced JOIN player_matchups m ON m.def_player_id = faced.def_player_id
+        JOIN games g ON g.id = m.game_id
+        WHERE g.game_date >= CURRENT_DATE - :roster
+        ORDER BY m.def_player_id, g.game_date DESC, g.id DESC
     )
     SELECT m.def_player_id AS player_id, d.full_name, COUNT(DISTINCT m.game_id) AS games,
            SUM(m.partial_possessions)::float AS possessions,
@@ -616,9 +621,9 @@ DEFENDERS_SQL = text("""
     FROM player_matchups m
     JOIN latest l ON l.def_player_id = m.def_player_id
     JOIN players d ON d.id = m.def_player_id
-    WHERE m.off_player_id = :p AND l.def_team_id = :t AND l.game_date >= CURRENT_DATE - :roster
+    WHERE m.off_player_id = :p AND l.def_team_id = :t
     GROUP BY m.def_player_id, d.full_name
-    ORDER BY possessions DESC
+    ORDER BY possessions DESC, m.def_player_id
     LIMIT :limit""")
 USUAL_RATE_SQL = text("""
     SELECT SUM(m.pts)::float / NULLIF(SUM(m.partial_possessions), 0) * 100

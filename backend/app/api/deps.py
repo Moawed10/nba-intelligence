@@ -119,6 +119,8 @@ Ctx = Annotated[Context, Depends(get_context)]
 
 
 def limit_predictions(request: Request, state: Annotated[ApiState, Depends(get_state)]) -> None:
+    if get_settings().read_only:
+        return
     peer = request.client.host if request.client else None
     client = client_address(peer, request.headers.get("X-Forwarded-For"), state.trusted_proxies)
     retry_after = state.limiter.retry_after(client)

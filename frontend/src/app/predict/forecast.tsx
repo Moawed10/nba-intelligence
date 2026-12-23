@@ -15,6 +15,7 @@ import { RecentRange } from "./recent-range";
 const ERROR_TITLES: Record<string, string> = {
   insufficient_data: "Not enough recent games for a forecast",
   game_already_started: "This game has started",
+  not_forecast_yet: "No forecast for this game yet",
   invalid_matchup: "This player isn't in this game",
   model_unavailable: "Forecasts are unavailable right now",
   rate_limited: "Too many forecasts requested",
@@ -320,7 +321,7 @@ export function Forecast({
     const { title, message } = known ? { title: known, message: reason.message } : describeError(reason);
     return (
       <Unavailable
-        kind={reason.code === "insufficient_data" ? "no_games" : kindForError(reason)}
+        kind={["insufficient_data", "not_forecast_yet"].includes(reason.code) ? "no_games" : kindForError(reason)}
         title={title}
       >
         {message}

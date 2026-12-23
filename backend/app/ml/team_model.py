@@ -6,19 +6,21 @@ The win chance comes from the predicted margin, calibrated with a logistic fit o
 """
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 from sqlalchemy import Engine, text
 
 from app.db import session_scope
-from app.ml import metrics
 from app.ml.availability import ABSENCE_FEATURES, add_absences
 from app.ml.conformal import MondrianConformal
-from app.ml.models import ALGORITHMS, Fitted, TrainConfig, fit_select, refit
 from app.ml.splits import SplitPlan
+
+if TYPE_CHECKING:
+    from sklearn.linear_model import LogisticRegression
+
+    from app.ml.models import Fitted, TrainConfig
 
 TEAM_GAMES_SQL = """
     SELECT t.game_id, g.game_date, g.season_id, t.team_id, o.team_id AS opponent_id, t.is_home,
@@ -99,14 +101,14 @@ def load_team_games(engine: Engine) -> pd.DataFrame:
 @dataclass
 class TeamOutcome:
     selected: str
-    evaluated: dict[str, Fitted]
+    evaluated: "dict[str, Fitted]"
     scores: dict[str, dict[str, dict[str, float]]]
     conformal: MondrianConformal
     test_coverage: dict[str, Any]
-    production: Fitted
+    production: "Fitted"
     production_conformal: MondrianConformal
     win: dict[str, Any]
-    production_win_model: LogisticRegression
+    production_win_model: "LogisticRegression"
 
 
 def _margins(frame: pd.DataFrame, predicted: np.ndarray) -> pd.DataFrame:
@@ -123,11 +125,16 @@ def _margins(frame: pd.DataFrame, predicted: np.ndarray) -> pd.DataFrame:
     )
 
 
-def _calibrator(margins: pd.DataFrame) -> LogisticRegression:
+def _calibrator(margins: pd.DataFrame) -> "LogisticRegression":
+    from sklearn.linear_model import LogisticRegression
+
     return LogisticRegression().fit(margins[["margin"]].to_numpy(), margins["home_won"].to_numpy())
 
 
-def train_team(frame: pd.DataFrame, config: TrainConfig, plan: SplitPlan) -> TeamOutcome:
+def train_team(frame: pd.DataFrame, config: "TrainConfig", plan: SplitPlan) -> TeamOutcome:
+    from app.ml import metrics
+    from app.ml.models import ALGORITHMS, fit_select, refit
+
     eligible = frame[frame["eligible"]]
     parts = {
         "train": eligible[eligible["season_id"].isin(plan.train)],

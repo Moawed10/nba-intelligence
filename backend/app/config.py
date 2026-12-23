@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg:///nba_intelligence"
     db_pool_size: int = 5
     db_max_overflow: int = 5
+    read_only: bool = False
+    online_database_url: SecretStr | None = None
+    online_manifest: Path = Path(".cache/online-sync.sqlite")
 
     log_level: str = "INFO"
     log_json: bool = True

@@ -5,8 +5,6 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
-import joblib
-
 from app.ml.features import FEATURES, feature_schema_version
 
 ARTIFACT_FORMAT = 1
@@ -30,6 +28,8 @@ def sha256(path: Path) -> str:
 
 
 def save_artifact(path: Path, model: Any, **metadata: Any) -> str:
+    import joblib
+
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "format": ARTIFACT_FORMAT,
@@ -49,6 +49,8 @@ def load_artifact(
     """Refuses artifacts whose bytes or feature schema differ from the registry. A registered
     release passes the schema it was trained with, so adding features never disables a serving
     model; the running code's schema is the default for anything else."""
+    import joblib
+
     actual = sha256(path)
     if actual != expected_sha256:
         raise ArtifactMismatch(f"{path.name}: SHA-256 {actual} does not match the registry")

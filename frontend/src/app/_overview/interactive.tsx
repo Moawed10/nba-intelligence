@@ -28,7 +28,14 @@ import type {
   TeamSeasonStats,
 } from "@/lib/api/types";
 import { formatGameDate, formatGameTime, formatStat } from "@/lib/format";
-import { IDLE_POLL_MS, isLive, LIVE_POLL_MS, shouldFollow } from "@/lib/live";
+import {
+  IDLE_POLL_MS,
+  isLive,
+  LIVE_BOX_POLL_MS,
+  LIVE_POLL_MS,
+  shouldFollow,
+  SNAPSHOT_MODE,
+} from "@/lib/live";
 import { SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -202,7 +209,11 @@ function Matchup({
               {isLive(game) && <LiveDot />}
               {statusLabel(game)}
             </p>
-            {isLive(game) && <p className="text-footnote text-muted-foreground">Updates automatically</p>}
+            {isLive(game) && (
+              <p className="text-footnote text-muted-foreground">
+                {SNAPSHOT_MODE ? "Updates every few minutes" : "Updates automatically"}
+              </p>
+            )}
             {pageLink && (
               <p className="mt-1 text-footnote text-muted-foreground">
                 {formatGameDate(game.game_date, true)}
@@ -630,8 +641,6 @@ const BOX_COLUMNS = [
       p.box.plus_minus == null ? "—" : p.box.plus_minus > 0 ? `+${p.box.plus_minus}` : p.box.plus_minus,
   },
 ];
-
-const LIVE_BOX_POLL_MS = 30_000;
 
 function periodLabel(period: number): string {
   if (period <= 4) return `Q${period}`;
