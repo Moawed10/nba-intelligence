@@ -9,7 +9,7 @@ const game = (live_status: string) =>
 describe("live games on the online copy", () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.stubEnv("NEXT_PUBLIC_LIVE_UPDATES", "snapshot");
+    vi.stubEnv("NEXT_PUBLIC_ONLINE_COPY", "true");
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse("2099-11-10T02:03:10Z"));
   });
@@ -28,8 +28,33 @@ describe("live games on the online copy", () => {
     expect(screen.getByText("Live · Q2 6:25 · updates delayed")).toBeInTheDocument();
   });
 
-  it("asks for new scores once a minute instead of every five seconds", async () => {
-    const live = await import("@/lib/live");
-    expect([live.LIVE_POLL_MS, live.LIVE_BOX_POLL_MS]).toEqual([60_000, 60_000]);
+  it("runs the clock while the live feed is answering", async () => {
+    const { LiveLabel } = await import("@/components/data/live-label");
+    const now = (live_status: string) => ({
+      ...game(live_status),
+      live_checked_at: new Date(Date.now()).toISOString(),
+    });
+    const { rerender } = render(<LiveLabel game={now("Q2 6:40")} />);
+    rerender(<LiveLabel game={now("Q2 6:25")} />);
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(screen.getByText("Live · Q2 6:21")).toBeInTheDocument();
+  });
+
+  it("puts the live feed's score over the stored one, but never over a final", async () => {
+    const { mergeLive } = await import("@/lib/live");
+    const stored = (status: string) =>
+      ({ id: "1", status, home: { score: 10 }, away: { score: 8 } }) as unknown as GameSummary;
+    const score = {
+      id: "1",
+      status: "in_progress" as const,
+      live_status: "Q1 2:00",
+      live_stoppage: null,
+      live_checked_at: null,
+      home_score: 21,
+      away_score: 19,
+    };
+    const [live] = mergeLive([stored("scheduled")], [score]);
+    expect([live.status, live.home.score, live.away.score]).toEqual(["in_progress", 21, 19]);
+    expect(mergeLive([stored("final")], [score])[0].home.score).toBe(10);
   });
 });

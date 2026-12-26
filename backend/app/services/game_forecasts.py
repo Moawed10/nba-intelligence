@@ -6,7 +6,7 @@ appended to each team's earlier final games, so its features only see games play
 
 import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -274,14 +274,16 @@ def forecasts(ctx: Context, game_ids: list[str]) -> list[GameForecastResult]:
     return out
 
 
-def store_upcoming(session: Session, artifacts_dir: Path, now: datetime) -> dict[str, int]:
+def store_upcoming(
+    session: Session, artifacts_dir: Path, now: datetime, window: timedelta = REFRESH_WINDOW
+) -> dict[str, int]:
     """Store a score forecast for every scheduled game tipping off in the refresh window, so each
     game has a pregame prediction to compare with its final score. Same inputs store nothing."""
     games = session.scalars(
         select(Game.id).where(
             Game.status == GameStatus.scheduled,
             Game.tipoff_at > now,
-            Game.tipoff_at <= now + REFRESH_WINDOW,
+            Game.tipoff_at <= now + window,
         )
     ).all()
     counts = {"game_forecasts": 0, "game_forecasts_skipped": 0}

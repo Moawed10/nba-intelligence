@@ -9,7 +9,6 @@ import {
   liveLabel,
   parseLiveClock,
   runningClock,
-  SNAPSHOT_MODE,
   type LiveClock,
   updatedAgo,
 } from "@/lib/live";
@@ -22,12 +21,12 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   const status = game.live_status;
   const [delayed, setDelayed] = useState(false);
   const [updated, setUpdated] = useState<string | null>(null);
-  const stopped = SNAPSHOT_MODE || game.live_stoppage != null || delayed;
+  const stopped = game.live_stoppage != null || delayed || updated !== null;
 
   useEffect(() => {
     const timer = setInterval(() => {
       setDelayed(isDelayed(game, Date.now()));
-      if (SNAPSHOT_MODE) setUpdated(updatedAgo(game, Date.now()));
+      setUpdated(updatedAgo(game, Date.now()));
     }, 1_000);
     return () => clearInterval(timer);
   }, [game]);

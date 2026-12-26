@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+import pandas as pd
 import requests
 from nba_api.live.nba.endpoints.boxscore import BoxScore
 from nba_api.live.nba.endpoints.playbyplay import PlayByPlay
@@ -666,7 +667,6 @@ def ingest_game_logs(
     client: StatsSource, season: int, season_type: SeasonType
 ) -> Callable[[RunContext], None]:
     def body(ctx: RunContext) -> None:
-        settings = get_settings()
         session, label = ctx.session, season_label(season)
         common = {"season": label, "season_type_all_star": LOG_SEASON_TYPE[season_type],
                   "cacheable": _is_completed_season(season)}  # fmt: skip
@@ -677,109 +677,121 @@ def ingest_game_logs(
             client.fetch(LeagueGameLog, player_or_team_abbreviation="P", **common)
         )
         ensure_season(session, season)
-        if team_df.empty:
-            return
+        if not team_df.empty:
+            store_game_logs(ctx, team_df, player_df, season, season_type)
 
-        log_game_ids = team_df["GAME_ID"].astype(str).unique().tolist()
-        scheduled_home = dict(session.execute(
-            select(Game.id, Game.home_team_id).where(Game.id.in_(log_game_ids))
-        ).all())  # fmt: skip
-        team_result = transform_team_logs(team_df, season_type, scheduled_home)
-        team_minutes = {(r["game_id"], r["team_id"]): r["minutes"]
-                        for r in team_result.team_stats.rows}  # fmt: skip
-        player_result = transform_player_logs(
-            player_df, team_minutes, settings.team_minutes_tolerance
+    return body
+
+
+def store_game_logs(
+    ctx: RunContext,
+    team_df: pd.DataFrame,
+    player_df: pd.DataFrame,
+    season: int,
+    season_type: SeasonType,
+    *,
+    partial: bool = False,
+) -> None:
+    """Validates and stores league game logs. `partial` is for a few games instead of a whole
+    season, which would otherwise look like the source had lost lines."""
+    settings = get_settings()
+    session, label = ctx.session, season_label(season)
+    log_game_ids = team_df["GAME_ID"].astype(str).unique().tolist()
+    scheduled_home = dict(session.execute(
+        select(Game.id, Game.home_team_id).where(Game.id.in_(log_game_ids))
+    ).all())  # fmt: skip
+    team_result = transform_team_logs(team_df, season_type, scheduled_home)
+    team_minutes = {(r["game_id"], r["team_id"]): r["minutes"]
+                    for r in team_result.team_stats.rows}  # fmt: skip
+    player_result = transform_player_logs(player_df, team_minutes, settings.team_minutes_tolerance)
+    game_rows, team_rows = team_result.games.rows, team_result.team_stats.rows
+    player_rows = player_result.stats.rows
+    ctx.reject(team_result.games.rejections + player_result.stats.rejections)
+    ctx.valid += len(team_rows) + len(player_rows)
+
+    stored = 0 if partial else _stored_player_lines(session, season, season_type)
+    if len(player_rows) < stored:
+        raise PartialResponseError(
+            f"{label} {season_type}: source returned {len(player_rows)} valid player lines, "
+            f"{stored} already stored"
         )
-        game_rows, team_rows = team_result.games.rows, team_result.team_stats.rows
-        player_rows = player_result.stats.rows
-        ctx.reject(team_result.games.rejections + player_result.stats.rejections)
-        ctx.valid += len(team_rows) + len(player_rows)
 
-        stored = _stored_player_lines(session, season, season_type)
-        if len(player_rows) < stored:
-            raise PartialResponseError(
-                f"{label} {season_type}: source returned {len(player_rows)} valid player lines, "
-                f"{stored} already stored"
+    known = set(session.scalars(
+        select(Player.id).where(Player.id.in_([p["id"] for p in player_result.players]))
+    ))  # fmt: skip
+    stubs = [p for p in player_result.players if p["id"] not in known]
+    ctx.counted(upsert(session, Player, stubs, ["id"],
+                       provenance=provenance(ctx.run_id, "LeagueGameLog")))  # fmt: skip
+
+    existing = dict(session.execute(
+        select(Game.id, Game.status).where(Game.id.in_([g["id"] for g in game_rows]))
+    ).all())  # fmt: skip
+    accepted_games = []
+    for game in game_rows:
+        status, ok = resolve_status(existing.get(game["id"]), GameStatus.final)
+        if not ok:
+            ctx.reject(
+                [
+                    Rejection(
+                        {"game_id": game["id"]},
+                        f"illegal transition {existing[game['id']]} -> final",
+                    )
+                ]
             )
-
-        known = set(session.scalars(
-            select(Player.id).where(Player.id.in_([p["id"] for p in player_result.players]))
-        ))  # fmt: skip
-        stubs = [p for p in player_result.players if p["id"] not in known]
-        ctx.counted(upsert(session, Player, stubs, ["id"],
-                           provenance=provenance(ctx.run_id, "LeagueGameLog")))  # fmt: skip
-
-        existing = dict(session.execute(
-            select(Game.id, Game.status).where(Game.id.in_([g["id"] for g in game_rows]))
-        ).all())  # fmt: skip
-        accepted_games = []
-        for game in game_rows:
-            status, ok = resolve_status(existing.get(game["id"]), GameStatus.final)
-            if not ok:
-                ctx.reject(
-                    [
-                        Rejection(
-                            {"game_id": game["id"]},
-                            f"illegal transition {existing[game['id']]} -> final",
-                        )
-                    ]
-                )
-                continue
-            accepted_games.append({**game, "status": status})
-            if existing.get(game["id"]) not in (None, GameStatus.final):
-                emit_event(
-                    session,
-                    SyncEventType.GAME_COMPLETED,
-                    f"GAME_COMPLETED:{game['id']}",
-                    {"game_id": game["id"]},
-                    ctx.run_id,
-                )
-
-        accepted_ids = {g["id"] for g in accepted_games}
-        team_rows = [r for r in team_rows if r["game_id"] in accepted_ids]
-        player_rows = [r for r in player_rows if r["game_id"] in accepted_ids]
-
-        box = (*BOX_COLUMNS, "plus_minus", "minutes")
-        logged = set(session.scalars(
-            select(TeamGameStats.game_id).where(TeamGameStats.game_id.in_(accepted_ids)).distinct()
-        ))  # fmt: skip
-        detect_corrections(session, Game, [g for g in accepted_games if g["id"] in logged], ["id"],
-                           ["home_score", "away_score"], ctx.run_id)  # fmt: skip
-        detect_corrections(session, TeamGameStats, team_rows, ["game_id", "team_id"], box,
-                           ctx.run_id)  # fmt: skip
-        corrected = detect_corrections(
-            session,
-            PlayerGameStats,
-            player_rows,
-            ["game_id", "player_id"],
-            (*box, "team_id"),
-            ctx.run_id,
-        )
-        for c in corrected:
+            continue
+        accepted_games.append({**game, "status": status})
+        if existing.get(game["id"]) not in (None, GameStatus.final):
             emit_event(
                 session,
-                SyncEventType.HISTORICAL_DATA_CORRECTED,
-                f"CORRECTION:{ctx.run_id}:{c.record_key['game_id']}:"
-                f"{c.record_key['player_id']}:{c.column_name}",
-                {"record_key": c.record_key, "column": c.column_name},
+                SyncEventType.GAME_COMPLETED,
+                f"GAME_COMPLETED:{game['id']}",
+                {"game_id": game["id"]},
                 ctx.run_id,
             )
 
-        prov = provenance(ctx.run_id, "LeagueGameLog")
-        ctx.counted(upsert(session, Game, accepted_games, ["id"], provenance=prov))
-        ctx.counted(upsert(session, TeamGameStats, team_rows, ["game_id", "team_id"],
-                           provenance=prov))  # fmt: skip
-        ctx.counted(upsert(session, PlayerGameStats, player_rows, ["game_id", "player_id"],
-                           provenance=prov))  # fmt: skip
+    accepted_ids = {g["id"] for g in accepted_games}
+    team_rows = [r for r in team_rows if r["game_id"] in accepted_ids]
+    player_rows = [r for r in player_rows if r["game_id"] in accepted_ids]
 
-        if season_type == SeasonType.regular and accepted_games:
-            dates = [g["game_date"] for g in accepted_games]
-            session.execute(update(Season).where(Season.id == season).values(
-                start_date=func.least(func.coalesce(Season.start_date, min(dates)), min(dates)),
-                end_date=func.greatest(func.coalesce(Season.end_date, max(dates)), max(dates)),
-            ))  # fmt: skip
+    box = (*BOX_COLUMNS, "plus_minus", "minutes")
+    logged = set(session.scalars(
+        select(TeamGameStats.game_id).where(TeamGameStats.game_id.in_(accepted_ids)).distinct()
+    ))  # fmt: skip
+    detect_corrections(session, Game, [g for g in accepted_games if g["id"] in logged], ["id"],
+                       ["home_score", "away_score"], ctx.run_id)  # fmt: skip
+    detect_corrections(session, TeamGameStats, team_rows, ["game_id", "team_id"], box,
+                       ctx.run_id)  # fmt: skip
+    corrected = detect_corrections(
+        session,
+        PlayerGameStats,
+        player_rows,
+        ["game_id", "player_id"],
+        (*box, "team_id"),
+        ctx.run_id,
+    )
+    for c in corrected:
+        emit_event(
+            session,
+            SyncEventType.HISTORICAL_DATA_CORRECTED,
+            f"CORRECTION:{ctx.run_id}:{c.record_key['game_id']}:"
+            f"{c.record_key['player_id']}:{c.column_name}",
+            {"record_key": c.record_key, "column": c.column_name},
+            ctx.run_id,
+        )
 
-    return body
+    prov = provenance(ctx.run_id, "LeagueGameLog")
+    ctx.counted(upsert(session, Game, accepted_games, ["id"], provenance=prov))
+    ctx.counted(upsert(session, TeamGameStats, team_rows, ["game_id", "team_id"],
+                       provenance=prov))  # fmt: skip
+    ctx.counted(upsert(session, PlayerGameStats, player_rows, ["game_id", "player_id"],
+                       provenance=prov))  # fmt: skip
+
+    if season_type == SeasonType.regular and accepted_games:
+        dates = [g["game_date"] for g in accepted_games]
+        session.execute(update(Season).where(Season.id == season).values(
+            start_date=func.least(func.coalesce(Season.start_date, min(dates)), min(dates)),
+            end_date=func.greatest(func.coalesce(Season.end_date, max(dates)), max(dates)),
+        ))  # fmt: skip
 
 
 def ingest_schedule(client: StatsSource, season: int) -> Callable[[RunContext], None]:

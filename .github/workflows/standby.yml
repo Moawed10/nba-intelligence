@@ -1,0 +1,37 @@
+name: Standby
+on:
+  schedule:
+    - cron: "20 3,5,7,9,13,17,21,23 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: standby
+  cancel-in-progress: false
+jobs:
+  standby:
+    if: github.repository == 'Moawed10/nba-intelligence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NBA_ONLINE_DATABASE_URL: ${{ secrets.NBA_ONLINE_DATABASE_URL }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Skip until the online copy exists
+        id: ready
+        working-directory: .
+        run: echo "yes=${{ env.NBA_ONLINE_DATABASE_URL != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.yes == 'true'
+        uses: actions/checkout@v7
+      - if: steps.ready.outputs.yes == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - if: steps.ready.outputs.yes == 'true'
+        run: pip install --quiet --require-hashes -r requirements.lock
+      - if: steps.ready.outputs.yes == 'true'
+        run: python -m app.cli online standby

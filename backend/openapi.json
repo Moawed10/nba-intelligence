@@ -2400,6 +2400,100 @@
         "title": "LiveGameScores",
         "type": "object"
       },
+      "LiveScore": {
+        "properties": {
+          "away_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Score"
+          },
+          "home_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Score"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "live_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Checked At"
+          },
+          "live_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Status"
+          },
+          "live_stoppage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveStoppage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/GameStatus"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "live_status",
+          "live_stoppage",
+          "live_checked_at",
+          "home_score",
+          "away_score"
+        ],
+        "title": "LiveScore",
+        "type": "object"
+      },
+      "LiveScores": {
+        "description": "Scores and clocks of today's games that have started, small enough to ask for often.",
+        "properties": {
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/LiveScore"
+            },
+            "title": "Games",
+            "type": "array"
+          }
+        },
+        "required": [
+          "games"
+        ],
+        "title": "LiveScores",
+        "type": "object"
+      },
       "LiveStat": {
         "properties": {
           "interval_coverage": {
@@ -6373,6 +6467,88 @@
           }
         },
         "summary": "List Games",
+        "tags": [
+          "games"
+        ]
+      }
+    },
+    "/api/v1/games/live": {
+      "get": {
+        "description": "Today's started games: score, clock and why it stopped. Asked every few seconds.",
+        "operationId": "live_scores_api_v1_games_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveScores"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Live Scores",
         "tags": [
           "games"
         ]

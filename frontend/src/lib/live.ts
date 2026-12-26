@@ -1,8 +1,10 @@
-import type { GameSummary } from "@/lib/api/types";
+import type { GameSummary, LiveScore } from "@/lib/api/types";
 
-export const SNAPSHOT_MODE = process.env.NEXT_PUBLIC_LIVE_UPDATES === "snapshot";
-export const LIVE_POLL_MS = SNAPSHOT_MODE ? 60_000 : 5_000;
-export const LIVE_BOX_POLL_MS = SNAPSHOT_MODE ? 60_000 : 30_000;
+export const ONLINE_COPY = process.env.NEXT_PUBLIC_ONLINE_COPY === "true";
+export const LIVE_POLL_MS = 5_000;
+export const PAGE_POLL_MS = ONLINE_COPY ? 180_000 : LIVE_POLL_MS;
+export const LIVE_BOX_POLL_MS = 30_000;
+const CURRENT_MS = 60_000;
 export const IDLE_POLL_MS = 60_000;
 const LONGEST_GAME_MS = 6 * 60 * 60_000;
 const BEFORE_TIPOFF_MS = 15 * 60_000;
@@ -35,7 +37,7 @@ export function stoppageText(game: GameSummary): string | null {
   }
 }
 
-export const LIVE_DELAYED_MS = SNAPSHOT_MODE ? 10 * 60_000 : 120_000;
+export const LIVE_DELAYED_MS = ONLINE_COPY ? 10 * 60_000 : 120_000;
 
 /** The live feed answers every few seconds, timeouts and halftime included, so a game it hasn't
  * answered for in two minutes shows its last score as delayed rather than as current. */
@@ -45,9 +47,27 @@ export function isDelayed(game: GameSummary, now: number): boolean {
 }
 
 export function updatedAgo(game: GameSummary, now: number): string | null {
-  if (!isLive(game) || !game.live_checked_at) return null;
-  const minutes = Math.floor(Math.max(now - Date.parse(game.live_checked_at), 0) / 60_000);
-  return minutes < 1 ? "updated just now" : `updated ${minutes} min ago`;
+  if (!ONLINE_COPY || !isLive(game) || !game.live_checked_at) return null;
+  const age = now - Date.parse(game.live_checked_at);
+  return age < CURRENT_MS ? null : `updated ${Math.floor(age / 60_000)} min ago`;
+}
+
+export function mergeLive(games: GameSummary[], scores: LiveScore[] | undefined): GameSummary[] {
+  if (!scores?.length) return games;
+  const byId = new Map(scores.map((s) => [s.id, s]));
+  return games.map((game) => {
+    const score = byId.get(game.id);
+    if (!score || game.status === "final") return game;
+    return {
+      ...game,
+      status: score.status,
+      live_status: score.live_status,
+      live_stoppage: score.live_stoppage,
+      live_checked_at: score.live_checked_at,
+      home: { ...game.home, score: score.home_score ?? game.home.score },
+      away: { ...game.away, score: score.away_score ?? game.away.score },
+    };
+  });
 }
 
 export function liveLabel(game: GameSummary, delayed = false, updated: string | null = null): string {

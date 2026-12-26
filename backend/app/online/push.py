@@ -17,6 +17,7 @@ import psycopg
 from psycopg import sql
 from sqlalchemy import make_url
 
+from app.online.handover import NotReady, lock, take_back
 from app.online.schema import COMPACT_SCHEMA
 
 log = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ LIVE_PUSH_INTERVAL = timedelta(minutes=3)
 IDLE_PUSH_INTERVAL = timedelta(hours=1)
 LIVE_LEAD = timedelta(minutes=30)
 PRUNE_RUNS_AFTER_DAYS = 14
+ANALYZE_AFTER = 5_000
 KEEP_COLUMNS_NULL = ("ingestion_run_id",)
 IGNORED_CHANGES = ("updated_at", "ingestion_run_id")
 
@@ -57,6 +59,8 @@ FORECAST_ROWS = """
                AS feature_snapshot,
            CASE WHEN p.kind = 'pregame' AND g.status <> 'final' THEN p.explanation END
                AS explanation,
+           CASE WHEN p.kind = 'pregame' AND g.status <> 'final' THEN p.feature_snapshot_sha256 END
+               AS feature_snapshot_sha256,
            v.point, v.lower, v.upper, e.actual, e.evaluated_at
     FROM predictions p
     JOIN games g ON g.id = p.game_id
@@ -75,7 +79,7 @@ MATCHUP_KEYS = """
 MATCHUP_ROWS = """
     SELECT off_player_id, def_player_id, game_id::integer AS game,
            (partial_possessions * 10)::smallint AS possessions_x10, pts,
-           def_team_id
+           def_team_id, ast, fg3m
     FROM player_matchups WHERE game_id = ANY(%s) ORDER BY game_id"""
 
 
@@ -310,7 +314,7 @@ class Matchups:
             )
         if not changes.upserts:
             return
-        columns = "off_player_id, def_player_id, game, possessions_x10, pts, def_team_id"
+        columns = "off_player_id, def_player_id, game, possessions_x10, pts, def_team_id, ast, fg3m"
         into = sql.SQL("online_matchups ({})").format(sql.SQL(columns))  # type: ignore[arg-type]
         _copy(source, target, sql.SQL(MATCHUP_ROWS), (changes.upserts,), into)
         target.execute(
@@ -319,7 +323,35 @@ class Matchups:
         )
 
 
-def _datasets(source: psycopg.Connection) -> Iterator[Table | Matchups]:
+@dataclass(frozen=True)
+class Artifacts:
+    """The active release's model files, so forecasts can be made while this machine sleeps."""
+
+    directory: Path
+    name: str = "online_artifacts"
+
+    def keys(self, source: psycopg.Connection) -> dict[str, str]:
+        rows = source.execute(
+            """SELECT v.artifact_path, v.artifact_sha256 FROM model_versions v
+               JOIN model_releases r ON r.id = v.release_id
+               WHERE r.status = 'active' AND v.is_selected"""
+        ).fetchall()
+        return {path: sha for path, sha in rows if (self.directory / path).is_file()}
+
+    def apply(
+        self, source: psycopg.Connection, target: psycopg.Connection, changes: Changes
+    ) -> None:
+        for path in changes.upserts:
+            target.execute(
+                """INSERT INTO online_artifacts VALUES (%s, %s)
+                   ON CONFLICT (path) DO UPDATE SET data = excluded.data""",
+                (path, (self.directory / path).read_bytes()),
+            )
+
+
+def _datasets(
+    source: psycopg.Connection, artifacts: Path | None
+) -> Iterator[Table | Matchups | Artifacts]:
     for name in FULL_TABLES:
         select = f"SELECT * FROM {name}"
         yield Table(name, name, select, _columns(source, name), _primary_key(source, name))
@@ -327,11 +359,14 @@ def _datasets(source: psycopg.Connection) -> Iterator[Table | Matchups]:
         yield Table(name, name, select, _columns(source, name), _primary_key(source, name))
     columns = [
         "id", "player_id", "game_id", "release_id", "kind", "data_cutoff_at", "created_at",
-        "double_double_probability", "feature_snapshot", "explanation", "point", "lower", "upper",
+        "double_double_probability", "feature_snapshot", "explanation",
+        "feature_snapshot_sha256", "point", "lower", "upper",
         "actual", "evaluated_at",
     ]  # fmt: skip
     yield Table("predictions", "online_forecasts", "", columns, ["id"])
     yield Matchups()
+    if artifacts is not None:
+        yield Artifacts(artifacts)
 
 
 def _changes(manifest: sqlite3.Connection, table: str, current: dict[str, str]) -> Changes:
@@ -341,31 +376,55 @@ def _changes(manifest: sqlite3.Connection, table: str, current: dict[str, str]) 
     return Changes(table, upserts, deletes, {k: current[k] for k in upserts})
 
 
+def _pending(
+    source: psycopg.Connection, manifest: sqlite3.Connection, artifacts: Path | None
+) -> list[tuple[Table | Matchups | Artifacts, Changes]]:
+    datasets = list(_datasets(source, artifacts))
+    batches = [(d, _changes(manifest, d.name, d.keys(source))) for d in datasets]
+    return [(d, c) for d, c in batches if c.upserts or c.deletes]
+
+
+def _connect_source(source_url: str) -> psycopg.Connection:
+    source = psycopg.connect(plain_url(source_url), options="-c timezone=UTC")
+    source.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+    source.read_only = True
+    return source
+
+
 def push(
-    source_url: str, target_url: str, manifest_path: Path, now: datetime | None = None
+    source_url: str,
+    target_url: str,
+    manifest_path: Path,
+    now: datetime | None = None,
+    artifacts: Path | None = None,
 ) -> dict[str, dict[str, int]]:
     """Sends every change since the last push and returns the rows sent and removed per table."""
     if not manifest_path.exists():
         raise UnsafeTarget("The online copy has not been built from this machine yet.")
-    with (
-        closing(_manifest(manifest_path)) as manifest,
-        psycopg.connect(plain_url(source_url), options="-c timezone=UTC") as source,
-    ):
-        source.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
-        source.read_only = True
-        datasets = list(_datasets(source))
-        batches = [(d, _changes(manifest, d.name, d.keys(source))) for d in datasets]
-        batches = [(d, c) for d, c in batches if c.upserts or c.deletes]
-        if not batches:
-            return {}
+    with closing(_manifest(manifest_path)) as manifest:
+        with _connect_source(source_url) as source:
+            if not _pending(source, manifest, artifacts):
+                return {}
         with psycopg.connect(plain_url(target_url), connect_timeout=30) as target:
+            target.execute("SET LOCAL timezone TO 'UTC'")
+            lock(target)
             build_id = manifest.execute("SELECT id FROM build").fetchone()
             state = target.execute("SELECT build_id::text FROM online_state FOR UPDATE").fetchone()
             if build_id is None or state != build_id:
                 raise UnsafeTarget("The online copy was built elsewhere; rebuild it from here.")
-            for dataset, changes in batches:
-                dataset.apply(source, target, changes)
-            target.execute("UPDATE online_state SET pushed_at = %s", (now or datetime.now(UTC),))
+            take_back(plain_url(source_url), target, manifest)
+            with _connect_source(source_url) as source:
+                batches = _pending(source, manifest, artifacts)
+                for dataset, changes in batches:
+                    dataset.apply(source, target, changes)
+            target.execute(
+                """UPDATE online_state
+                   SET pushed_at = %s, standby_since = NULL, standby_at = NULL""",
+                (now or datetime.now(UTC),),
+            )
+        if sum(len(c.upserts) for _, c in batches) >= ANALYZE_AFTER:
+            with psycopg.connect(plain_url(target_url), autocommit=True) as target:
+                target.execute("ANALYZE")
         with manifest:
             for _, changes in batches:
                 manifest.executemany(
@@ -395,16 +454,18 @@ def next_push_in(source_url: str) -> timedelta:
 RETRY_AFTER = timedelta(minutes=5)
 
 
-def run_forever(source_url: str, target_url: str, manifest_path: Path) -> None:
+def run_forever(source_url: str, target_url: str, manifest_path: Path, artifacts: Path) -> None:
     while True:
         try:
-            log.info(
-                "online copy pushed", extra={"tables": push(source_url, target_url, manifest_path)}
-            )
+            sent = push(source_url, target_url, manifest_path, artifacts=artifacts)
+            log.info("online copy pushed", extra={"tables": sent})
             wait = next_push_in(source_url)
         except UnsafeTarget:
             raise
         except Exception as error:
-            log.warning("online push failed", extra={"error": type(error).__name__})
+            detail = str(error) if isinstance(error, NotReady) else None
+            log.warning(
+                "online push failed", extra={"error": type(error).__name__, "detail": detail}
+            )
             wait = RETRY_AFTER
         time.sleep(wait.total_seconds())

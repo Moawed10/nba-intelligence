@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import Context
 from app.api.errors import ApiError, invalid_parameter, not_found
+from app.config import get_settings
 from app.models import (
     Game,
     GameStatus,
@@ -26,6 +27,8 @@ from app.schemas.resources import (
     GameSummary,
     GameTeam,
     LiveBoxInfo,
+    LiveScore,
+    LiveScores,
     LiveStoppage,
 )
 from app.services.common import box, nba_today, shooting, stat_line, team_ref
@@ -33,6 +36,7 @@ from app.stats import is_double_double
 
 DATASET = "schedule"
 BOX_DATASET = "final_box_scores"
+FEED_FINAL = 3
 MAX_WINDOW_DAYS = 31
 UPCOMING_STATUSES = (GameStatus.scheduled, GameStatus.delayed)
 UPCOMING_LIMIT = 100
@@ -141,6 +145,36 @@ def live(ctx: Context) -> list[GameSummary]:
     return [_summary(*r) for r in rows]
 
 
+def live_scores(ctx: Context) -> LiveScores:
+    if not get_settings().read_only:
+        return LiveScores(
+            games=[
+                LiveScore(
+                    **g.model_dump(include=set(LiveScore.model_fields)),
+                    home_score=g.home.score,
+                    away_score=g.away.score,
+                )
+                for g in live(ctx)
+            ]
+        )
+    return LiveScores(
+        games=[
+            LiveScore(
+                id=game_id,
+                status=seen.game.status,
+                live_status=seen.game.status_text
+                if seen.game.status == GameStatus.in_progress
+                else None,
+                live_stoppage=seen.game.stoppage,
+                live_checked_at=seen.checked_at,
+                home_score=seen.game.scores.get(seen.home_team_id),
+                away_score=seen.game.scores.get(seen.away_team_id),
+            )
+            for game_id, seen in ctx.state.live_feed.games().items()
+        ]
+    )
+
+
 def _game_or_404(session: Session, game_id: str) -> tuple[Game, str, Team, Team, datetime | None]:
     row = session.execute(_summary_query().where(Game.id == game_id)).first()
     if row is None:
@@ -160,11 +194,30 @@ def game_detail(ctx: Context, game_id: str) -> GameDetail:
     )
 
 
+def _feed_box(ctx: Context, game_id: str) -> LiveBoxScore | None:
+    if not get_settings().read_only:
+        return None
+    try:
+        seen = ctx.state.live_feed.box(game_id)
+    except ApiError:
+        return None
+    if seen is None:
+        return None
+    observed_at, box_now = seen
+    return LiveBoxScore(
+        game_id=game_id,
+        observed_at=observed_at,
+        period=box_now["period"],
+        clock=box_now["clock"],
+        data={"teams": box_now["teams"], "final": box_now["status"] == FEED_FINAL},
+    )
+
+
 def _live_boxscore(ctx: Context, row: tuple[Game, str, Team, Team, datetime | None]) -> BoxScore:
     """The live feed's latest snapshot of a game in progress. Read fresh on every request: live
     polls don't change data_version, so the cache would hold a stale snapshot."""
     game = row[0]
-    live = ctx.session.get(LiveBoxScore, game.id)
+    live = _feed_box(ctx, game.id) or ctx.session.get(LiveBoxScore, game.id)
     if live is None:
         raise ApiError(
             409, "game_not_final", f"Game {game.id} is {game.status.value}; no box score yet."
@@ -208,13 +261,16 @@ def _live_boxscore(ctx: Context, row: tuple[Game, str, Team, Team, datetime | No
         stats_finalized=False,
         teams=sides,
         meta=ctx.meta(BOX_DATASET),
-        live=LiveBoxInfo(observed_at=live.observed_at, period=live.period, clock=live.clock),
+        live=None
+        if live.data.get("final")
+        else LiveBoxInfo(observed_at=live.observed_at, period=live.period, clock=live.clock),
     )
 
 
 def boxscore(ctx: Context, game_id: str) -> BoxScore:
     current = _game_or_404(ctx.session, game_id)
-    if current[0].status == GameStatus.in_progress:
+    waiting = get_settings().read_only and current[0].status in UPCOMING_STATUSES
+    if current[0].status == GameStatus.in_progress or waiting:
         return _live_boxscore(ctx, current)
 
     def compute() -> BoxScore:

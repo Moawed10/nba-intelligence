@@ -279,7 +279,9 @@ def refresh_due(session: Session, artifacts_dir: Path, now: datetime) -> dict[st
     return counts
 
 
-def store_slate(session: Session, artifacts_dir: Path, now: datetime) -> dict[str, int]:
+def store_slate(
+    session: Session, artifacts_dir: Path, now: datetime, window: timedelta = REFRESH_WINDOW
+) -> dict[str, int]:
     """Store a pregame forecast for every active player on both rosters of each game tipping off in
     the refresh window, so live accuracy covers whole games instead of only the players someone
     looked up. Players who already have one are left to refresh_due, and players with no game this
@@ -294,7 +296,7 @@ def store_slate(session: Session, artifacts_dir: Path, now: datetime) -> dict[st
         select(Game).where(
             Game.status == GameStatus.scheduled,
             Game.tipoff_at > now,
-            Game.tipoff_at <= now + REFRESH_WINDOW,
+            Game.tipoff_at <= now + window,
         )
     ).all()
     for game in games:

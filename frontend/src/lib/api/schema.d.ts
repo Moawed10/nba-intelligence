@@ -59,6 +59,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/games/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live Scores
+         * @description Today's started games: score, clock and why it stopped. Asked every few seconds.
+         */
+        get: operations["live_scores_api_v1_games_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/games/upcoming": {
         parameters: {
             query?: never;
@@ -1401,6 +1421,29 @@ export interface components {
             /** Winner Accuracy */
             winner_accuracy: number;
         };
+        /** LiveScore */
+        LiveScore: {
+            /** Away Score */
+            away_score: number | null;
+            /** Home Score */
+            home_score: number | null;
+            /** Id */
+            id: string;
+            /** Live Checked At */
+            live_checked_at: string | null;
+            /** Live Status */
+            live_status: string | null;
+            live_stoppage: components["schemas"]["LiveStoppage"] | null;
+            status: components["schemas"]["GameStatus"];
+        };
+        /**
+         * LiveScores
+         * @description Scores and clocks of today's games that have started, small enough to ask for often.
+         */
+        LiveScores: {
+            /** Games */
+            games: components["schemas"]["LiveScore"][];
+        };
         /** LiveStat */
         LiveStat: {
             /** Interval Coverage */
@@ -2674,6 +2717,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_GameSummary_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    live_scores_api_v1_games_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveScores"];
                 };
             };
             /** @description Bad Request */

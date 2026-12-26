@@ -185,15 +185,25 @@ def online_command(action: str, confirmed: bool) -> int:
     source = settings.database_url
     target = settings.online_database_url.get_secret_value()
     manifest = settings.online_manifest
+    if action == "standby":
+        from app.online import standby
+
+        try:
+            report = standby.run(target, NBAStatsClient(max_attempts=3, timeout=20.0, interval=0.2))
+        except Exception as error:
+            print(f"standby could not run: {type(error).__name__}", file=sys.stderr)
+            return 1
+        print(json.dumps(report))
+        return 1 if report.get("failed") else 0
     if action == "build":
         if manifest.exists() and not confirmed:
             print("A copy already exists; add --yes to recreate it", file=sys.stderr)
             return 2
         push.build(source, target, manifest)
     if action != "worker":
-        print(json.dumps(push.push(source, target, manifest)))
+        print(json.dumps(push.push(source, target, manifest, artifacts=settings.artifacts_dir)))
         return 0
-    push.run_forever(source, target, manifest)
+    push.run_forever(source, target, manifest, settings.artifacts_dir)
     return 0
 
 
@@ -293,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         "source-check", help="Check that this host can reach stats.nba.com and the live feed"
     )
     online = sub.add_parser("online", help="The compact online copy of the database")
-    online.add_argument("action", choices=("build", "push", "worker"))
+    online.add_argument("action", choices=("build", "push", "worker", "standby"))
     online.add_argument("--yes", action="store_true", help="Recreate an existing copy")
     report = sub.add_parser(
         "sync-report", help="Share of ingestion runs that succeeded; exit 1 below 95%%"
