@@ -191,6 +191,22 @@ class GameSummary(BaseModel):
     arena: str | None
 
 
+class LiveScore(BaseModel):
+    id: str
+    status: GameStatus
+    live_status: str | None
+    live_stoppage: LiveStoppage | None
+    live_checked_at: datetime | None
+    home_score: int | None
+    away_score: int | None
+
+
+class LiveScores(BaseModel):
+    """Scores and clocks of today's games that have started, small enough to ask for often."""
+
+    games: list[LiveScore]
+
+
 class GameDetail(GameSummary):
     status_observed_at: datetime | None
     stats_finalized: bool

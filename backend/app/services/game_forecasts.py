@@ -6,7 +6,7 @@ appended to each team's earlier final games, so its features only see games play
 
 import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import Context
 from app.api.errors import ApiError, not_found
+from app.config import get_settings
 from app.ml.conformal import MondrianConformal
 from app.ml.inference import ActiveRelease, snapshot_hash, team_lines_tonight
 from app.ml.team_model import MIN_PRIOR_GAMES, TEAM_FEATURES, TEAM_GAMES_SQL, team_frame
@@ -42,6 +43,7 @@ from app.services.prediction_lifecycle import (
     FreshnessState,
     inference_slot,
     model_unavailable,
+    not_forecast_yet,
     serving_release,
     started,
 )
@@ -125,12 +127,33 @@ def _predict(release: ActiveRelease, snapshot: dict[str, float | None]) -> dict[
     }
 
 
+def _stored(
+    session: Session, release: ActiveRelease, now: datetime, game_id: str
+) -> GamePrediction:
+    game = session.get(Game, game_id)
+    if game is None:
+        raise not_found("game", game_id)
+    if started(game, now):
+        raise ApiError(409, "game_already_started", "Pregame forecasts close at tip-off.")
+    row = session.scalar(
+        select(GamePrediction)
+        .where(GamePrediction.game_id == game_id, GamePrediction.release_id == release.id)
+        .order_by(GamePrediction.created_at.desc())
+        .limit(1)
+    )
+    if row is None:
+        raise not_forecast_yet()
+    return row
+
+
 def forecast_game(
     session: Session, artifacts_dir: Path, now: datetime, game_id: str
 ) -> tuple[GamePrediction, str, bool]:
     """Stored score forecast for a scheduled game, the release version, and whether this call
     created it. An unchanged snapshot returns the existing row; a changed one supersedes it."""
     release = serving_release(session, artifacts_dir)
+    if get_settings().read_only:
+        return _stored(session, release, now, game_id), release.version, False
     if "team_pts" not in release.team or "home_win" not in release.team:
         raise model_unavailable("The serving release has no game score model.")
     game = session.get(Game, game_id)
@@ -197,6 +220,8 @@ def freshness(
         return FreshnessState(Freshness.final_pregame, "Last forecast made before tip-off.")
     if release is None or release.id != row.release_id:
         return FreshnessState(Freshness.stale, "A different model release is now serving.")
+    if get_settings().read_only:
+        return FreshnessState(Freshness.current)
     snapshot, _ = _snapshot(session, game, _features(release))
     if snapshot_hash(snapshot) != row.feature_snapshot_sha256:
         return FreshnessState(Freshness.stale, "New games or injury news since this forecast.")
@@ -249,14 +274,16 @@ def forecasts(ctx: Context, game_ids: list[str]) -> list[GameForecastResult]:
     return out
 
 
-def store_upcoming(session: Session, artifacts_dir: Path, now: datetime) -> dict[str, int]:
+def store_upcoming(
+    session: Session, artifacts_dir: Path, now: datetime, window: timedelta = REFRESH_WINDOW
+) -> dict[str, int]:
     """Store a score forecast for every scheduled game tipping off in the refresh window, so each
     game has a pregame prediction to compare with its final score. Same inputs store nothing."""
     games = session.scalars(
         select(Game.id).where(
             Game.status == GameStatus.scheduled,
             Game.tipoff_at > now,
-            Game.tipoff_at <= now + REFRESH_WINDOW,
+            Game.tipoff_at <= now + window,
         )
     ).all()
     counts = {"game_forecasts": 0, "game_forecasts_skipped": 0}

@@ -25,6 +25,8 @@ from app.config import get_settings
 
 log = logging.getLogger(__name__)
 
+SCHEDULE_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json"
+
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -139,6 +141,13 @@ class NBAStatsClient:
         if not isinstance(payload, dict):
             raise UnexpectedResponseError(f"{endpoint_cls.endpoint_url}: reply was not an object")
         return payload
+
+    def fetch_schedule(self) -> dict[str, Any]:
+        """The current season's schedule from cdn.nba.com, for hosts stats.nba.com refuses."""
+        body, _ = self._request_with_retries(
+            SCHEDULE_URL, {}, NBALiveHTTP.headers, self.live_session
+        )
+        return json.loads(body)
 
     def _request_with_retries(
         self,

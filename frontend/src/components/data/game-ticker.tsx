@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 
 import { TeamMark } from "@/components/brand/team-mark";
@@ -5,6 +7,7 @@ import { LiveLabel } from "@/components/data/live-label";
 import type { GameSummary } from "@/lib/api/types";
 import { formatGameDate, formatGameTime } from "@/lib/format";
 import { isLive } from "@/lib/live";
+import { useLiveGames } from "@/lib/use-live-games";
 import { cn } from "@/lib/utils";
 
 function Item({ game }: { game: GameSummary }) {
@@ -52,7 +55,8 @@ function Item({ game }: { game: GameSummary }) {
 
 /** A slim scoreboard strip: every game in reach, scrolled by hand, never moving on its own. */
 export function GameTicker({ games, label }: { games: GameSummary[]; label: string }) {
-  if (games.length === 0) return null;
+  const current = useLiveGames(games);
+  if (current.length === 0) return null;
   return (
     <section
       aria-label={label}
@@ -61,7 +65,7 @@ export function GameTicker({ games, label }: { games: GameSummary[]; label: stri
       <div className="scroll-quiet relative overflow-x-auto"
       >
         <ul className="flex w-max items-center">
-          {games.map((g) => (
+          {current.map((g) => (
             <li key={g.id} className="flex items-center">
               <Item game={g} />
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />

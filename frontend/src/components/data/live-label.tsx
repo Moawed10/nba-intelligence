@@ -10,6 +10,7 @@ import {
   parseLiveClock,
   runningClock,
   type LiveClock,
+  updatedAgo,
 } from "@/lib/live";
 
 type Stamp = { clock: LiveClock; at: number };
@@ -19,10 +20,14 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   const [shown, setShown] = useState<{ from: string; text: string } | null>(null);
   const status = game.live_status;
   const [delayed, setDelayed] = useState(false);
-  const stopped = game.live_stoppage != null || delayed;
+  const [updated, setUpdated] = useState<string | null>(null);
+  const stopped = game.live_stoppage != null || delayed || updated !== null;
 
   useEffect(() => {
-    const timer = setInterval(() => setDelayed(isDelayed(game, Date.now())), 1_000);
+    const timer = setInterval(() => {
+      setDelayed(isDelayed(game, Date.now()));
+      setUpdated(updatedAgo(game, Date.now()));
+    }, 1_000);
     return () => clearInterval(timer);
   }, [game]);
 
@@ -48,5 +53,5 @@ export function LiveLabel({ game }: { game: GameSummary }) {
   }, [status, stopped]);
 
   const running = !stopped && shown?.from === status;
-  return <>{liveLabel({ ...game, live_status: running ? shown.text : status }, delayed)}</>;
+  return <>{liveLabel({ ...game, live_status: running ? shown.text : status }, delayed, updated)}</>;
 }

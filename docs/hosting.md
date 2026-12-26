@@ -1,5 +1,7 @@
 # Hosting it, step by step
 
+This guide rents one server for everything. To pay nothing, with the Mac still collecting the data, use [free-hosting.md](free-hosting.md) instead.
+
 The order to put NBA Intelligence on a server of its own. Steps marked **you** need your accounts, money or choices; everything else is commands to paste. [deployment.md](deployment.md) explains each part in more depth.
 
 Nothing here has run on a real server yet: Docker isn't available on the development Mac, so CI is the only place the stack has run. CI also checks the edge profile and the Caddyfile.

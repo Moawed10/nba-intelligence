@@ -83,7 +83,9 @@ def get_player_photo(
     if path is None:
         raise ApiError(404, "photo_not_found", "No photo is available for this player.")
     return FileResponse(
-        path, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"}
+        path,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800, s-maxage=2592000"},
     )
 
 

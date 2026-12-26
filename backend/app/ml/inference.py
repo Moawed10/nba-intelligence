@@ -19,6 +19,7 @@ import pandas as pd
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.ml.artifacts import load_artifact
 from app.ml.availability import ABSENCE_FEATURES, expected_lines
 from app.ml.conformal import MondrianConformal
@@ -135,6 +136,8 @@ def active_release(session: Session, artifacts_dir: Path) -> ActiveRelease | Non
     )
     if release is None:
         return None
+    if get_settings().read_only:
+        return ActiveRelease(release.id, release.version, release.feature_schema_version, {}, None)
     with _lock:
         if release.id in _cache:
             return _cache[release.id]

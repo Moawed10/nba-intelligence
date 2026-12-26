@@ -14,6 +14,7 @@ AGENTS="$HOME/Library/LaunchAgents"
 DOMAIN="gui/$(id -u)"
 WORKER="com.nba-intelligence.worker"
 API="com.nba-intelligence.api"
+ONLINE="com.nba-intelligence.online"
 
 plist() {
   label="$1" log="$2"
@@ -45,21 +46,27 @@ case "${1:-}" in
       > "$AGENTS/$WORKER.plist"
     plist "$API" api.log "$BACKEND/.venv/bin/python" -m uvicorn --factory app.main:build --port 8000 \
       > "$AGENTS/$API.plist"
-    for label in "$WORKER" "$API"; do
+    labels="$WORKER $API"
+    if grep -q "^NBA_ONLINE_DATABASE_URL=." "$BACKEND/.env" 2>/dev/null; then
+      plist "$ONLINE" online.log "$BACKEND/.venv/bin/python" -m app.cli online worker \
+        > "$AGENTS/$ONLINE.plist"
+      labels="$labels $ONLINE"
+    fi
+    for label in $labels; do
       launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
       launchctl bootstrap "$DOMAIN" "$AGENTS/$label.plist"
     done
-    echo "installed $WORKER and $API"
+    echo "installed $labels"
     ;;
   uninstall)
-    for label in "$WORKER" "$API"; do
+    for label in "$WORKER" "$API" "$ONLINE"; do
       launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
       rm -f "$AGENTS/$label.plist"
     done
-    echo "removed $WORKER and $API"
+    echo "removed $WORKER, $API and $ONLINE"
     ;;
   status)
-    for label in "$WORKER" "$API"; do
+    for label in "$WORKER" "$API" "$ONLINE"; do
       if launchctl print "$DOMAIN/$label" >/dev/null 2>&1; then
         launchctl print "$DOMAIN/$label" | awk -v l="$label" '/^\tstate|^\tpid/ {printf "%s %s\n", l, $0}'
       else

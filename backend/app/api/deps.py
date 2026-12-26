@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db import current_data_version, session_factory
 from app.schemas.common import DataFreshness, Meta
 from app.services.cache import Memo, VersionedCache
+from app.services.live_feed import LiveFeed
 from app.services.photos import PhotoCache
 from app.services.rate_limit import PredictionLimiter, client_address
 from app.sync.freshness import DatasetFreshness, Freshness, dataset_freshness
@@ -42,6 +43,7 @@ class ApiState:
             get_settings().prediction_rate_global_per_minute,
         )
     )
+    live_feed: LiveFeed = field(default_factory=LiveFeed)
     trusted_proxies: set[str] = field(default_factory=lambda: set(get_settings().trusted_proxy_ips))
 
     def __post_init__(self) -> None:
@@ -119,6 +121,8 @@ Ctx = Annotated[Context, Depends(get_context)]
 
 
 def limit_predictions(request: Request, state: Annotated[ApiState, Depends(get_state)]) -> None:
+    if get_settings().read_only:
+        return
     peer = request.client.host if request.client else None
     client = client_address(peer, request.headers.get("X-Forwarded-For"), state.trusted_proxies)
     retry_after = state.limiter.retry_after(client)

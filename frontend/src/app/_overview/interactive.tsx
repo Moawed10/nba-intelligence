@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useMemo } from "react";
 
 import { teamBandStyle } from "@/components/brand/team-band";
 import { PlayerAvatar } from "@/components/brand/player-avatar";
@@ -28,9 +28,18 @@ import type {
   TeamSeasonStats,
 } from "@/lib/api/types";
 import { formatGameDate, formatGameTime, formatStat } from "@/lib/format";
-import { IDLE_POLL_MS, isLive, LIVE_POLL_MS, shouldFollow } from "@/lib/live";
+import {
+  IDLE_POLL_MS,
+  isLive,
+  LIVE_BOX_POLL_MS,
+  PAGE_POLL_MS,
+  shouldFollow,
+} from "@/lib/live";
 import { SPRING } from "@/lib/motion";
+import { useLiveGames } from "@/lib/use-live-games";
 import { cn } from "@/lib/utils";
+
+const NO_GAMES: GameSummary[] = [];
 
 function shiftDate(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -575,7 +584,15 @@ function PlayerShortcuts({ game, headingLevel }: { game: GameSummary; headingLev
 }
 
 /** One game on its own page: the matchup with its score forecast when it is still to be played. */
-export function GameMatchup({ game, review }: { game: GameSummary; review?: GameForecastReview | null }) {
+export function GameMatchup({
+  game: stored,
+  review,
+}: {
+  game: GameSummary;
+  review?: GameForecastReview | null;
+}) {
+  const games = useMemo(() => [stored], [stored]);
+  const [game] = useLiveGames(games);
   const scheduled = game.status === "scheduled";
   const forecasts = useQuery({
     queryKey: ["game-forecasts", [game.id]],
@@ -630,8 +647,6 @@ const BOX_COLUMNS = [
       p.box.plus_minus == null ? "—" : p.box.plus_minus > 0 ? `+${p.box.plus_minus}` : p.box.plus_minus,
   },
 ];
-
-const LIVE_BOX_POLL_MS = 30_000;
 
 function periodLabel(period: number): string {
   if (period <= 4) return `Q${period}`;
@@ -756,11 +771,11 @@ export function ScheduleBoard({
     staleTime: 60_000,
     refetchInterval: (query) => {
       const day = query.state.data ?? [];
-      if (day.some(shouldFollow)) return LIVE_POLL_MS;
+      if (day.some(shouldFollow)) return PAGE_POLL_MS;
       return day.some((g) => g.status === "scheduled") ? IDLE_POLL_MS : false;
     },
   });
-  const list = games.data ?? [];
+  const list = useLiveGames(games.data ?? NO_GAMES);
   const selected = list.find((g) => g.id === selectedId) ?? list[0] ?? null;
   const upcoming = list.filter((g) => g.status === "scheduled").map((g) => g.id);
   const forecasts = useQuery({

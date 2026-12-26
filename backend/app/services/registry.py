@@ -192,7 +192,8 @@ ANALYTICS_SQL = """
     WHERE p.release_id = :release AND p.kind::text = :kind
       AND NOT EXISTS (
         SELECT 1 FROM predictions newer WHERE newer.supersedes_prediction_id = p.id
-      )"""
+      )
+    ORDER BY p.id"""
 
 
 def _analytics_version(versions: list[ModelVersion], kind: str, stat: str) -> ModelVersion | None:

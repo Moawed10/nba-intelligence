@@ -1,5 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 
 import { ApiErrorView } from "@/components/data/api-error";
 import { CompareBar } from "@/components/data/compare-bar";
@@ -11,6 +13,12 @@ import { clientGet, clientPost } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import type { GameSummary, InjuryReport } from "@/lib/api/types";
 import { LIVE_POLL_MS, isLive, liveLabel, shouldFollow } from "@/lib/live";
+
+const withQueries = {
+  wrapper: ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+  ),
+};
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -85,7 +93,7 @@ describe("CompareBar", () => {
 
 describe("GameTicker", () => {
   it("renders nothing when there are no games", () => {
-    const { container } = render(<GameTicker games={[]} label="Scores" />);
+    const { container } = render(<GameTicker games={[]} label="Scores" />, withQueries);
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -101,6 +109,7 @@ describe("GameTicker", () => {
           }),
         ]}
       />,
+      withQueries,
     );
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", "/games/0022500001");
@@ -114,8 +123,7 @@ describe("GameTicker", () => {
 
   it("shows no score before tip-off", () => {
     const { container } = render(
-      <GameTicker label="Scores" games={[game({ tipoff_at: "2099-11-11T00:30:00Z" })]} />,
-    );
+      <GameTicker label="Scores" games={[game({ tipoff_at: "2099-11-11T00:30:00Z" })]} />, withQueries);
     expect(screen.getByRole("link")).toHaveTextContent("BBB");
     expect(screen.getByRole("link")).not.toHaveTextContent("Final");
     expect(container.querySelector(".numeral")).toBeNull();

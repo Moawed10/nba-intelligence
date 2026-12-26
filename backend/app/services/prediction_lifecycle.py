@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import ApiError, not_found
+from app.config import get_settings
 from app.ml.artifacts import ArtifactMismatch
 from app.ml.features import MIN_PRIOR_GAMES, TARGETS
 from app.ml.inference import ActiveRelease, active_release, predict, pregame_features
@@ -75,6 +76,16 @@ def model_unavailable(message: str) -> ApiError:
     return ApiError(503, "model_unavailable", message)
 
 
+def not_forecast_yet() -> ApiError:
+    """The online copy shows forecasts made elsewhere and never makes its own."""
+    return ApiError(
+        422,
+        "not_forecast_yet",
+        "There is no forecast for this game yet. Forecasts are made in the two days before "
+        "tip-off, for players with enough recent games.",
+    )
+
+
 def serving_release(session: Session, artifacts_dir: Path) -> ActiveRelease:
     try:
         release = active_release(session, artifacts_dir)
@@ -126,6 +137,18 @@ def forecast(
         raise ApiError(409, "game_already_started", "Pregame predictions close at tip-off.")
     if player.current_team_id not in (game.home_team_id, game.away_team_id):
         raise ApiError(422, "invalid_matchup", "This player's current team is not in this game.")
+
+    if get_settings().read_only:
+        newest = select(Prediction).where(
+            Prediction.player_id == player_id,
+            Prediction.game_id == game_id,
+            Prediction.release_id == release.id,
+            Prediction.kind == PredictionKind.pregame,
+        )
+        stored = session.scalar(newest.order_by(Prediction.created_at.desc()).limit(1))
+        if stored is None:
+            raise not_forecast_yet()
+        return stored, False
 
     with inference_slot():
         result = predict(release, _features(session, player, game, release))
@@ -213,6 +236,8 @@ def freshness(
         return FreshnessState(Freshness.invalid, "The player's team is no longer in this game.")
     if release is None or release.id != row.release_id:
         return FreshnessState(Freshness.stale, "A different model release is now serving.")
+    if get_settings().read_only:
+        return FreshnessState(Freshness.current)
     snapshot = predict(release, _features(session, player, game, release)).snapshot
     if hash_snapshot(snapshot) != row.feature_snapshot_sha256:
         return FreshnessState(Freshness.stale, "New games or injury news since this forecast.")
@@ -254,7 +279,9 @@ def refresh_due(session: Session, artifacts_dir: Path, now: datetime) -> dict[st
     return counts
 
 
-def store_slate(session: Session, artifacts_dir: Path, now: datetime) -> dict[str, int]:
+def store_slate(
+    session: Session, artifacts_dir: Path, now: datetime, window: timedelta = REFRESH_WINDOW
+) -> dict[str, int]:
     """Store a pregame forecast for every active player on both rosters of each game tipping off in
     the refresh window, so live accuracy covers whole games instead of only the players someone
     looked up. Players who already have one are left to refresh_due, and players with no game this
@@ -269,7 +296,7 @@ def store_slate(session: Session, artifacts_dir: Path, now: datetime) -> dict[st
         select(Game).where(
             Game.status == GameStatus.scheduled,
             Game.tipoff_at > now,
-            Game.tipoff_at <= now + REFRESH_WINDOW,
+            Game.tipoff_at <= now + window,
         )
     ).all()
     for game in games:
